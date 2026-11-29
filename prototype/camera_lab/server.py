@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import resource
 import time
 from collections import deque
@@ -27,8 +28,61 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/assets", StaticFiles(directory=DIST / "assets", check_dir=False), name="assets")
 clients = set()
 client_sources = {}
-ack_totals = {"acknowledged": 0, "invalid": 0, "timeouts": 0}
+ack_totals = {"acknowledged": 0, "invalid": 0, "timeouts": 0, "duplicate": 0, "unexpected": 0}
 native = NativeSupervisor()
+
+# Client -> server protocol: exactly one text "ack:<sequence>" per delivered
+# frame, sent after that frame and before ACK_TIMEOUT. Nothing else is accepted.
+ACK_PATTERN = re.compile(r"ack:(0|[1-9][0-9]{0,15})")
+POLICY_VIOLATION = 1008
+UNSUPPORTED_DATA = 1003
+VIOLATIONS = {
+    "invalid": "Invalid frame acknowledgement",
+    "binary": "Binary client messages are not accepted",
+    "duplicate": "Duplicate frame acknowledgement",
+    "unexpected": "Acknowledgement does not match an outstanding frame",
+}
+
+
+class ClientMessage(Exception):
+    """A client message arrived while no acknowledgement was outstanding."""
+
+    def __init__(self, message):
+        super().__init__("client message during frame wait")
+        self.message = message
+
+
+def classify_client_message(message, outstanding, last_acknowledged):
+    """Return one of: ack, disconnect, invalid, binary, duplicate, unexpected.
+
+    ``outstanding`` is the sequence awaiting acknowledgement (None while waiting
+    for a frame). A late ACK cannot reach this function: the ACK deadline closes
+    the session (code 1008, reason ``ack_timeout``) before any later message is read.
+    """
+    if message.get("type") == "websocket.disconnect":
+        return "disconnect"
+    text = message.get("text")
+    if text is None:
+        return "binary"
+    match = ACK_PATTERN.fullmatch(text)
+    if not match:
+        return "invalid"
+    sequence = int(match.group(1))
+    if outstanding is not None and sequence == outstanding:
+        return "ack"
+    if last_acknowledged and sequence <= last_acknowledged:
+        return "duplicate"
+    return "unexpected"
+
+
+async def reject_client_message(ws, kind):
+    """Explicit, counted, bounded rejection; the session always ends."""
+    ack_totals["invalid" if kind == "binary" else kind] += 1
+    with suppress(RuntimeError, WebSocketDisconnect, asyncio.TimeoutError):
+        await asyncio.wait_for(
+            ws.send_json({"type": "error", "code": kind, "message": VIOLATIONS[kind]}), 2
+        )
+        await ws.close(code=UNSUPPORTED_DATA if kind == "binary" else POLICY_VIOLATION, reason=kind)
 
 
 @app.get("/lab/status")
@@ -40,6 +94,7 @@ async def status():
         "active_clients": len(clients),
         "max_clients": MAX_CLIENTS,
         "acknowledgements": dict(ack_totals),
+        "native_worker": native.status(),
     }
 
 
@@ -126,7 +181,10 @@ async def wait_for_frame_or_disconnect(slot, ws, timeout):
             (frame, incoming), timeout=timeout, return_when=asyncio.FIRST_COMPLETED
         )
         if incoming in done:
-            raise WebSocketDisconnect()
+            message = incoming.result()
+            if message.get("type") == "websocket.disconnect":
+                raise WebSocketDisconnect(message.get("code", 1000))
+            raise ClientMessage(message)
         if frame not in done:
             raise asyncio.TimeoutError()
     finally:
@@ -225,6 +283,7 @@ async def preview(ws: WebSocket, view: str, source: str = "synthetic", image_for
     else:
         task = asyncio.create_task(produce(slot, view))
     last = 0
+    last_acknowledged = 0
     sent_bytes = 0
     sent_count = 0
     acknowledged = 0
@@ -243,6 +302,10 @@ async def preview(ws: WebSocket, view: str, source: str = "synthetic", image_for
                     {"type": "status", "state": "waiting", "message": "No native frames received"}
                 )
                 continue
+            except ClientMessage as unexpected:
+                kind = classify_client_message(unexpected.message, None, last_acknowledged)
+                await reject_client_message(ws, kind)
+                break
             slot.event.clear()
             if slot.status_pending:
                 slot.status_pending = False
@@ -339,14 +402,20 @@ async def preview(ws: WebSocket, view: str, source: str = "synthetic", image_for
             sent_bytes += len(data)
             last = seq
             try:
-                message = await asyncio.wait_for(ws.receive_text(), ACK_TIMEOUT)
+                message = await asyncio.wait_for(ws.receive(), ACK_TIMEOUT)
             except asyncio.TimeoutError:
+                # Deadline passed: the session ends, so a late ACK is never processed.
                 ack_totals["timeouts"] += 1
-                raise
-            if message != f"ack:{seq}":
-                ack_totals["invalid"] += 1
-                await ws.send_json({"type": "error", "message": "Invalid frame acknowledgement"})
+                with suppress(RuntimeError, WebSocketDisconnect):
+                    await ws.close(code=POLICY_VIOLATION, reason="ack_timeout")
                 break
+            kind = classify_client_message(message, seq, last_acknowledged)
+            if kind == "disconnect":
+                break
+            if kind != "ack":
+                await reject_client_message(ws, kind)
+                break
+            last_acknowledged = seq
             acknowledged += 1
             ack_totals["acknowledged"] += 1
     except (WebSocketDisconnect, asyncio.TimeoutError, RuntimeError):
@@ -367,7 +436,10 @@ async def preview(ws: WebSocket, view: str, source: str = "synthetic", image_for
         finally:
             clients.discard(ws)
             client_sources.pop(ws, None)
-        if ws.client_state == WebSocketState.CONNECTED:
+        if (
+            ws.client_state == WebSocketState.CONNECTED
+            and ws.application_state == WebSocketState.CONNECTED
+        ):
             with suppress(RuntimeError):
                 await ws.close()
 

@@ -11,8 +11,9 @@ from app.adapters.ros2 import graph_result
 
 
 class Monitor:
-    def __init__(self, hardware, ros2, settings):
+    def __init__(self, hardware, ros2, settings, vehicle=None):
         self.hardware, self.ros2, self.settings = hardware, ros2, settings
+        self.vehicle = vehicle
         self.history = deque(maxlen=settings.history_size)
         self.latest = None
         self.sequence = 0
@@ -27,6 +28,14 @@ class Monitor:
         try:
             data = self.hardware.collect()
             data.update(self.auxiliary)
+            if self.vehicle is not None:
+                try:
+                    data["vehicle"] = self.vehicle.summary()
+                except Exception:
+                    logging.exception("Vehicle summary failed")
+                    data["vehicle"] = {
+                        "connected": metric(None, "bool", "MAVLink", "Vehicle summary failed")
+                    }
             data.setdefault(
                 "services",
                 {

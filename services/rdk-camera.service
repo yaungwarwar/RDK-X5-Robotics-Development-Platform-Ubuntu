@@ -1,0 +1,12 @@
+# User-level unit (install to ~/.config/systemd/user/ of the service account).
+# Started/stopped only on request from the RDK Control Center camera power
+# control; deliberately not enabled at boot. Same command as the manual launch.
+[Unit]
+Description=RDK X5 stereo MIPI camera (mipi_cam dual channel)
+
+[Service]
+Type=simple
+ExecStart=/bin/bash -c 'source /opt/tros/humble/setup.bash && exec ros2 launch mipi_cam mipi_cam_dual_channel.launch.py mipi_image_width:=1088 mipi_image_height:=1280'
+KillSignal=SIGINT
+TimeoutStopSec=15
+Restart=no

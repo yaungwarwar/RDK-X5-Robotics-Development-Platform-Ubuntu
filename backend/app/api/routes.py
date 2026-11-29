@@ -1,6 +1,7 @@
 from app.version import VERSION
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 import asyncio
+from app.api.control import guard
 
 router = APIRouter()
 SECTIONS = [
@@ -53,6 +54,30 @@ def endpoint(section):
 
 for section in SECTIONS:
     router.add_api_route("/api/v1/" + section, endpoint(section), methods=["GET"])
+
+
+CONTROL_HEADER_VALUE = "camera-control"
+
+
+@router.get("/api/v1/camera/control")
+def camera_control_status(request: Request):
+    return request.app.state.camera_control.status()
+
+
+@router.post("/api/v1/camera/control/{action}")
+def camera_control_action(action: str, request: Request):
+    """Owner-enabled write path. Same-origin browser requests only (CSRF guard)."""
+    guard(request, CONTROL_HEADER_VALUE)
+    from app.adapters.camera_control import CameraControlError
+
+    snapshot = request.app.state.monitor.snapshot()
+    node = None
+    if snapshot is not None:
+        node = snapshot["data"].get("cameras", {}).get("node_present", {}).get("value")
+    try:
+        return request.app.state.camera_control.act(action, camera_node_present=node)
+    except CameraControlError as error:
+        raise HTTPException(error.status, str(error)) from None
 
 
 @router.websocket("/ws/v1/telemetry")

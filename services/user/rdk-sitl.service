@@ -1,0 +1,19 @@
+# User-level unit (installed by scripts/install_vehicle_units.sh into
+# ~/.config/systemd/user/ of the service account). BlueOS-style built-in SITL:
+# the Vehicle page installs firmware to the fixed path below and writes
+# sitl.env (model, home, default parameter files). Parameters persist in
+# sitl/run/eeprom.bin; the backend deletes it when the vehicle or frame changes.
+# SITL listens on TCP <SITL_BASE_PORT> on all interfaces; mavlink-router is the
+# intended client, so keep that port closed on untrusted networks.
+[Unit]
+Description=RDK built-in ArduPilot SITL
+
+[Service]
+Type=simple
+EnvironmentFile=%S/rdk-platform/sitl.env
+WorkingDirectory=%S/rdk-platform/sitl/run
+ExecStart=%S/rdk-platform/sitl/bin/ardupilot --model ${SITL_MODEL} --home ${SITL_HOME} --defaults ${SITL_DEFAULTS} --base-port ${SITL_BASE_PORT} -I0
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+UMask=0077

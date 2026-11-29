@@ -1294,3 +1294,133 @@ footer i {
     line-height: 1.6;
   }
 }
+
+.camera-power-note {
+  margin-bottom: 14px;
+}
+.camera-power-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.action-button {
+  border: 1px solid #2f5f7a;
+  background: #13314a;
+  color: #dcecf7;
+  border-radius: 6px;
+  padding: 9px 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.action-button:hover:not(:disabled) {
+  background: #1a4161;
+}
+.action-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+/* v0.3.0 vehicle pages */
+.vehicle-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+}
+.kv-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid #1d2b3d;
+}
+.kv-row span {
+  color: #8aa0b6;
+}
+.kv-row b {
+  text-align: right;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pill {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-size: 12px;
+  font-weight: 600;
+}
+.red {
+  color: #ff7b7b;
+}
+.board-list {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+}
+.board-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border: 1px solid #243449;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.field {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+  color: #8aa0b6;
+  font-size: 13px;
+}
+.field input,
+.field select,
+.auth-bar input {
+  background: #0d1a28;
+  color: #dcecf7;
+  border: 1px solid #2f4560;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font: inherit;
+  min-width: 0;
+}
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+.auth-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.auth-note {
+  margin: 0 0 12px;
+}
+.action-button.small {
+  padding: 6px 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.camera-power-actions .action-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+tr.clickable {
+  cursor: pointer;
+}
+pre.fields {
+  margin: 8px 0 0;
+  font-size: 12px;
+  white-space: pre-wrap;
+  color: #a9c1d6;
+}
+.board-option small.block {
+  display: block;
+  margin-top: 2px;
+  color: #8aa0b6;
+  overflow-wrap: anywhere;
+}

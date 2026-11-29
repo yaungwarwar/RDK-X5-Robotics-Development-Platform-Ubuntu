@@ -24,6 +24,11 @@ TOPICS = {
 MAX_WIDTH, MAX_HEIGHT = 1280, 1280
 # Keep the original raw-byte ceiling despite increasing the height bound.
 MAX_RAW = 1280 * 720 * 3
+# NV12 sources may be taller (stacked stereo, e.g. 1088 x 2560). Their preview is
+# decimated by an integer factor to fit MAX_WIDTH x MAX_HEIGHT; IPC/broker bounds
+# are unchanged.
+MAX_NV12_SOURCE_HEIGHT = 2560
+MAX_NV12_RAW = 1280 * 2560 * 3 // 2
 
 
 def chunk(tag, payload):
@@ -43,20 +48,26 @@ def raw_to_png(msg):
     channels = {"rgb8": 3, "bgr8": 3, "mono8": 1, "nv12": 1}.get(encoding)
     if channels is None:
         raise ValueError("unsupported raw encoding: " + encoding[:64])
-    height_limit = MAX_HEIGHT if encoding == "nv12" else 720
+    height_limit = MAX_NV12_SOURCE_HEIGHT if encoding == "nv12" else 720
     if not 1 <= width <= MAX_WIDTH or not 1 <= height <= height_limit:
         raise ValueError("raw dimensions exceed limit")
     if encoding == "nv12" and (width % 2 or height % 2 or step % 2):
         raise ValueError("NV12 dimensions and stride must be even")
     expected = step * height * (3 if encoding == "nv12" else 2) // 2
-    if step < width * channels or step > width * channels + 4096 or expected > MAX_RAW:
+    raw_limit = MAX_NV12_RAW if encoding == "nv12" else MAX_RAW
+    if step < width * channels or step > width * channels + 4096 or expected > raw_limit:
         raise ValueError("invalid or oversized row stride")
     if len(msg.data) != expected:
         raise ValueError("raw data length mismatch")
     data = memoryview(msg.data)
+    source_width, source_height = width, height
+    factor = max(1, -(-height // MAX_HEIGHT)) if encoding == "nv12" else 1
+    width, height = -(-source_width // factor), -(-source_height // factor)
     rows = bytearray()
-    for y in range(height):
-        row = data[y * step : y * step + width * channels]
+    for y in range(0, source_height, factor):
+        row = data[y * step : y * step + source_width * channels]
+        if factor > 1:
+            row = bytes(row)[::factor]
         if encoding == "bgr8":
             row = bytes(
                 component
@@ -75,6 +86,14 @@ def raw_to_png(msg):
     )
     if len(png) > MAX_PAYLOAD:
         raise ValueError("encoded frame exceeds limit")
+    if factor > 1:
+        return (
+            png,
+            "image/png",
+            width,
+            height,
+            f"{encoding} 1/{factor} of {source_width}x{source_height}",
+        )
     return png, "image/png", width, height, encoding
 
 
@@ -308,7 +327,11 @@ def main():
                     "encoding": encoding,
                     "display_mode": "grayscale luminance (NV12)"
                     if encoding == "nv12"
-                    else "native color/mono",
+                    else (
+                        f"grayscale luminance (NV12), {encoding.split(' ', 1)[1]}"
+                        if encoding.startswith("nv12 ")
+                        else "native color/mono"
+                    ),
                     "calibration": cal,
                     "source_stamp": capture,
                     "worker_dropped": writer.dropped,

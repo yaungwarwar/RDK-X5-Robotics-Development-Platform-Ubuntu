@@ -20,5 +20,12 @@
   "bpu_temperature_timeout_seconds": 1.0,
   "bpu_temperature_interval_seconds": 30.0,
   "bpu_temperature_max_backoff_seconds": 300.0,
-  "bpu_cpu_proxy_enabled": true
+  "bpu_cpu_proxy_enabled": true,
+  "camera_control_enabled": true,
+  "vehicle": {
+    "enabled": true
+  },
+  "auth": {
+    "enabled": false
+  }
 }

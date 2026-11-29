@@ -18,19 +18,102 @@ import tempfile
 import time
 import urllib.request
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 import cgroup_compat as compat
 
 UNIT = "rdk-control-center.service"
 TARGET = Path("/home/sunrise/rdk-platform")
-SOURCE_VERSION = "0.1.2"
-NEW_VERSION = "0.1.3"
-NEW_IMAGE = f"rdk-control-center-dashboard:{NEW_VERSION}"
+# Privileged commands never prompt: no terminal is attached and -n fails fast.
+SUDO = ("sudo", "-n")
 
 
 class UpgradeError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True)
+class Migration:
+    """One explicitly reviewed source -> target path. No version arithmetic."""
+
+    source: str
+    target: str
+    review: str
+
+    @property
+    def image(self):
+        return f"rdk-control-center-dashboard:{self.target}"
+
+
+# Reviewed, tested transaction paths. Adding an entry requires its own review,
+# fixture tests and (separately authorized) physical rehearsal evidence.
+MIGRATIONS = {
+    ("0.1.2", "0.1.3"): Migration(
+        "0.1.2", "0.1.3", "v0.1.3 maintenance release; historical physical upgrade observed"
+    ),
+    ("0.1.3", "0.1.4"): Migration(
+        "0.1.3",
+        "0.1.4",
+        "v0.1.4 maintenance release: dashboard watchdog (REM-001) and upgrade tooling "
+        "(REM-002); backend, systemd unit and compose security profile unchanged; "
+        "owner-authorized 2026-11-27",
+    ),
+    ("0.1.4", "0.1.5"): Migration(
+        "0.1.4",
+        "0.1.5",
+        "v0.1.5: owner-requested camera power control (REM-016), disabled until the "
+        "installed config and Nginx files are explicitly updated after activation; "
+        "systemd unit and Compose security profile unchanged; owner-authorized 2026-11-27",
+    ),
+    ("0.1.5", "0.3.0"): Migration(
+        "0.1.5",
+        "0.3.0",
+        "v0.3.0: BlueOS-style vehicle support (MAVLink router, SITL, operator login), "
+        "disabled until the installed config, Nginx file and systemd unit are explicitly "
+        "updated after activation (docs/RDK_INSTALL_V0.3.0.md); new pymavlink dependency; "
+        "Compose security profile unchanged; owner-requested 2026-11-29",
+    ),
+}
+# Known but deliberately unsupported paths, rejected with their reason.
+UNREVIEWED_MIGRATIONS = {
+    ("0.1.3", "0.2.0"): "v0.1.3 -> v0.2.0 has no generated v0.2.0 release artifact, "
+    "ARM64 dependency closure or reviewed migration; it is not supported",
+}
+# The single reviewed path; retained names for existing callers and records.
+_DEFAULT = MIGRATIONS[("0.1.2", "0.1.3")]
+SOURCE_VERSION = _DEFAULT.source
+NEW_VERSION = _DEFAULT.target
+NEW_IMAGE = _DEFAULT.image
+
+
+def supported_paths():
+    return ", ".join(f"{m.source} -> {m.target}" for m in MIGRATIONS.values())
+
+
+def select_migration(installed_version, staged_version):
+    key = (installed_version, staged_version)
+    if key in MIGRATIONS:
+        return MIGRATIONS[key]
+    reason = UNREVIEWED_MIGRATIONS.get(key, "no reviewed migration exists for this path")
+    raise UpgradeError(
+        f"Unsupported migration path {installed_version or '?'} -> {staged_version or '?'}: "
+        f"{reason}. Reviewed paths: {supported_paths()}. Nothing was changed."
+    )
+
+
+def read_version(tree):
+    try:
+        value = (tree / "VERSION").read_text().strip()
+    except OSError as error:
+        raise UpgradeError(f"Cannot read VERSION in {tree}; nothing was changed") from error
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value):
+        raise UpgradeError(f"Invalid VERSION in {tree}; nothing was changed")
+    return value
+
+
+def privileged(*argv):
+    return [*SUDO, *argv]
 
 
 def digest(path):
@@ -219,6 +302,7 @@ class Transaction:
         self.run = self.record_command
         self.detect = detect
         self.health = health or self.wait_health
+        self.migration = None
 
     def record_command(self, argv, timeout=120):
         if self.command is not run or self.preparation_journal is None:
@@ -229,6 +313,31 @@ class Transaction:
         self.preparation_state["last_log"] = str(log_path)
         save(self.preparation_journal, self.preparation_state)
         return run(argv, timeout=timeout, log_path=log_path, operation=operation)
+
+    def require_noninteractive_privileges(self, purpose):
+        # Probe only: `true` changes nothing. Fails fast instead of prompting.
+        try:
+            self.run([*SUDO, "true"], timeout=15)
+        except (UpgradeError, OSError, subprocess.SubprocessError) as error:
+            raise UpgradeError(
+                f"Noninteractive sudo is unavailable; {purpose} refused before any change. "
+                "Configure reviewed passwordless privileges for the documented systemctl "
+                "commands or refresh credentials, then retry."
+            ) from error
+
+    def check_migration(self, release):
+        self.migration = select_migration(read_version(self.installed), read_version(release))
+        return self.migration
+
+    def migration_from(self, record):
+        migration = MIGRATIONS.get((record.get("source_version"), record.get("target_version")))
+        if migration is None:
+            raise UpgradeError(
+                "Transaction records an unsupported migration path; refusing to act. "
+                f"Reviewed paths: {supported_paths()}"
+            )
+        self.migration = migration
+        return migration
 
     def compose(self, config, *args):
         return self.run(["docker", "compose", "-p", "rdk-control-center", "-f", str(config), *args])
@@ -247,26 +356,25 @@ class Transaction:
         return files
 
     def preflight(self, release):
-        if (
-            not self.installed.is_dir()
-            or (self.installed / "VERSION").read_text().strip() != SOURCE_VERSION
-        ):
-            raise UpgradeError(
-                f"Expected operational v{SOURCE_VERSION} installation; refuse overlay/repeated apply"
-            )
-        compat.require_local_docker(self.run)
-        self.health(SOURCE_VERSION)
         release = release.resolve()
+        if not self.installed.is_dir():
+            raise UpgradeError(
+                f"Expected operational installation; reviewed paths: {supported_paths()}"
+            )
         if (
             release == self.installed
             or self.installed in release.parents
             or release in self.installed.parents
         ):
             raise UpgradeError("Release must be a separate sibling staging tree")
-        if (release / "VERSION").read_text().strip() != NEW_VERSION or (release / ".venv").exists():
+        migration = self.check_migration(release)
+        if (release / ".venv").exists():
             raise UpgradeError(
-                f"New source-only {NEW_VERSION} staging tree required (no transferred venv)"
+                f"New source-only {migration.target} staging tree required (no transferred venv)"
             )
+        self.require_noninteractive_privileges("preparation")
+        compat.require_local_docker(self.run)
+        self.health(migration.source)
         if not (self.installed / ".venv/bin/python").is_file() or not self.unit_path.is_file():
             raise UpgradeError("Existing native venv and systemd unit required")
         text = self.unit_path.read_text()
@@ -333,6 +441,10 @@ class Transaction:
             raise UpgradeError("Backup must be outside both installation and staging trees")
         if backup.exists() or backup.parent.stat().st_dev != self.installed.stat().st_dev:
             raise UpgradeError("Use a new backup directory on the installation filesystem")
+        # Unsupported paths and missing noninteractive privileges are rejected
+        # before the backup directory or journal is created.
+        migration = self.check_migration(release)
+        self.require_noninteractive_privileges("preparation")
         backup.mkdir(mode=0o700)
         (backup / "logs").mkdir(mode=0o700)
         self.preparation_journal = backup / "preparation.json"
@@ -341,12 +453,13 @@ class Transaction:
             "release": str(release),
             "backup": str(backup),
             "installed": str(self.installed),
-            "version": NEW_VERSION,
-            "source_version": SOURCE_VERSION,
-            "target_version": NEW_VERSION,
-            "activation_health_version": NEW_VERSION,
-            "rollback_health_version": SOURCE_VERSION,
-            "new_image_tag": NEW_IMAGE,
+            "version": migration.target,
+            "source_version": migration.source,
+            "target_version": migration.target,
+            "activation_health_version": migration.target,
+            "rollback_health_version": migration.source,
+            "new_image_tag": migration.image,
+            "migration_review": migration.review,
             "state": "NEW",
             "last_successful_stage": None,
             "next_stage": "PREFLIGHT_PASSED",
@@ -494,9 +607,9 @@ class Transaction:
         )
         self.transition("CONFIG_VALIDATED", "COMPATIBILITY_GENERATED")
         final = compat.generate(previous, report, "preserve")
-        final["services"]["dashboard"]["image"] = NEW_IMAGE
+        final["services"]["dashboard"]["image"] = migration.image
         final["services"]["dashboard"]["build"] = {"context": str(self.installed / "frontend")}
-        bundle_id = f"v{NEW_VERSION}-" + uuid.uuid4().hex[:12]
+        bundle_id = f"v{migration.target}-" + uuid.uuid4().hex[:12]
         deployment = release / ".deployment"
         deployment.mkdir(exist_ok=True, mode=0o700)
         bundle = deployment / bundle_id
@@ -511,7 +624,7 @@ class Transaction:
                 "docker",
                 "build",
                 "--tag",
-                NEW_IMAGE,
+                migration.image,
                 str(release / "frontend"),
             ],
             timeout=900,
@@ -566,12 +679,12 @@ class Transaction:
             "config_hashes": {
                 str(p): digest(p) for p in (self.installed / "config").rglob("*") if p.is_file()
             },
-            "new_version": NEW_VERSION,
-            "source_version": SOURCE_VERSION,
-            "target_version": NEW_VERSION,
-            "activation_health_version": NEW_VERSION,
-            "rollback_health_version": SOURCE_VERSION,
-            "new_image_tag": NEW_IMAGE,
+            "new_version": migration.target,
+            "source_version": migration.source,
+            "target_version": migration.target,
+            "activation_health_version": migration.target,
+            "rollback_health_version": migration.source,
+            "new_image_tag": migration.image,
             "compatibility_hash": digest(bundle / "compose.compat.json"),
             "staged_hashes": staged_hashes,
         }
@@ -587,15 +700,14 @@ class Transaction:
         return backup / "transaction.json"
 
     def verify_manifest(self, manifest):
+        migration = self.migration_from(manifest)
         if (
             manifest.get("format") != 1
             or Path(manifest["installed"]).resolve() != self.installed
-            or manifest.get("new_version") != NEW_VERSION
-            or manifest.get("source_version") != SOURCE_VERSION
-            or manifest.get("target_version") != NEW_VERSION
-            or manifest.get("activation_health_version") != NEW_VERSION
-            or manifest.get("rollback_health_version") != SOURCE_VERSION
-            or manifest.get("new_image_tag") != NEW_IMAGE
+            or manifest.get("new_version") != migration.target
+            or manifest.get("activation_health_version") != migration.target
+            or manifest.get("rollback_health_version") != migration.source
+            or manifest.get("new_image_tag") != migration.image
             or not manifest.get("old_image_id")
             or not manifest.get("old_image_tag")
         ):
@@ -621,7 +733,7 @@ class Transaction:
         if data.get("transaction_id") != self.preparation_state.get("transaction_id"):
             raise UpgradeError("Transaction journal identity mismatch")
         if (
-            self.preparation_state.get("version") != NEW_VERSION
+            self.preparation_state.get("version") != self.migration.target
             or self.preparation_state.get("release") != data["release"]
             or self.preparation_state.get("backup") != data["backup"]
             or self.preparation_state.get("installed") != data["installed"]
@@ -641,7 +753,7 @@ class Transaction:
         for key in ("staged_hashes", "new_compose", "compatibility_hash"):
             if data.get(key) != self.preparation_state.get(key):
                 raise UpgradeError("Transaction release identity mismatch")
-        if (self.installed / "VERSION").read_text().strip() != SOURCE_VERSION:
+        if read_version(self.installed) != self.migration.source:
             raise UpgradeError("Installed version changed since preparation")
         if not data.get("staged_hashes") or "VERSION" not in data["staged_hashes"]:
             raise UpgradeError("Missing staged release identity")
@@ -655,24 +767,27 @@ class Transaction:
         config = json.loads((release / data["new_compose"]).read_text())
         if (
             digest(release / data["new_compose"]) != data.get("compatibility_hash")
-            or config["services"]["dashboard"]["image"] != NEW_IMAGE
+            or config["services"]["dashboard"]["image"] != self.migration.image
         ):
             raise UpgradeError("Generated compatibility configuration or image changed")
         updated = compat.generate(config, report, "preserve")
         if updated != config:
             raise UpgradeError("Cgroup compatibility changed; prepare again before stopping")
+        # Activation and its automatic rollback both need privileges: verify
+        # before the service is stopped so a prompt can never strand the stop.
+        self.require_noninteractive_privileges("activation")
         data["phase"] = "stopping"
         save(journal, data)
         self.transition("ACTIVATING", "ACTIVE")
         try:
-            self.run(["sudo", "/usr/bin/systemctl", "stop", UNIT])
+            self.run(privileged("/usr/bin/systemctl", "stop", UNIT))
             self.installed.rename(backup / "previous-installation")
             data["phase"] = "old_moved"
             save(journal, data)
             release.rename(self.installed)
             data["phase"] = "new_active"
             save(journal, data)
-            self.run(["sudo", "/usr/bin/systemctl", "start", UNIT])
+            self.run(privileged("/usr/bin/systemctl", "start", UNIT))
             self.compose(
                 self.installed / data["new_compose"],
                 "up",
@@ -681,7 +796,7 @@ class Transaction:
                 "--force-recreate",
                 "dashboard",
             )
-            self.health(NEW_VERSION)
+            self.health(self.migration.target)
             data["phase"] = "complete"
             save(journal, data)
             self.transition("ACTIVE", None)
@@ -726,7 +841,10 @@ class Transaction:
         if data["phase"] not in {"stopping", "old_moved", "new_active", "complete"}:
             raise UpgradeError("No activated/stopped transaction to roll back")
         self.transition("ROLLING_BACK", "ROLLED_BACK")
-        self.run(["sudo", "/usr/bin/systemctl", "stop", UNIT])
+        # Recorded as a failed rollback (journal and recovery copy retained) if
+        # privileges are unavailable; no directory is moved before this check.
+        self.require_noninteractive_privileges("rollback")
+        self.run(privileged("/usr/bin/systemctl", "stop", UNIT))
         previous = backup / "previous-installation"
         if previous.exists():
             if self.installed.exists():
@@ -738,7 +856,7 @@ class Transaction:
             ["docker", "image", "load", "--input", str(backup / "frontend-image.tar")], timeout=600
         )
         self.run(["docker", "image", "tag", data["old_image_id"], data["old_image_tag"]])
-        self.run(["sudo", "/usr/bin/systemctl", "start", UNIT])
+        self.run(privileged("/usr/bin/systemctl", "start", UNIT))
         self.compose(
             backup / "compose.previous.json",
             "up",
@@ -747,7 +865,7 @@ class Transaction:
             "--force-recreate",
             "dashboard",
         )
-        self.health(SOURCE_VERSION)
+        self.health(self.migration.source)
         data["phase"] = "rolled_back"
         save(journal, data)
         self.transition("ROLLED_BACK", None)
