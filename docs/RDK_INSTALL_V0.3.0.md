@@ -54,8 +54,11 @@ RDK$ sudo apt install -y git meson ninja-build pkg-config gcc g++
 RDK$ cd ~ && git clone --recurse-submodules https://github.com/mavlink-router/mavlink-router
 RDK$ cd mavlink-router && meson setup build . && ninja -C build
 RDK$ sudo ninja -C build install
-RDK$ /usr/local/bin/mavlink-routerd --version          # "mavlink-router version v4…"
+RDK$ command -v mavlink-routerd && mavlink-routerd --version   # usually /usr/bin/mavlink-routerd, "version v4…"
+RDK$ systemctl is-enabled mavlink-router.service      # must be "disabled"
 ```
+
+The install also adds a system `mavlink-router.service`. Leave it **disabled and stopped**: it would take the same ports. If it reports `enabled`, run `sudo systemctl disable --now mavlink-router.service`. This project uses its own user unit, `rdk-mavlink-router.service`.
 
 If the build runs out of memory, use `ninja -C build -j2`.
 
@@ -145,7 +148,7 @@ If your deployment uses the LAN file instead, the active Compose file mounts `fr
 **6d. Vehicle units, and serial access for a real flight controller.**
 
 ```bash
-RDK$ ~/rdk-platform/scripts/install_vehicle_units.sh --router /usr/local/bin/mavlink-routerd
+RDK$ ~/rdk-platform/scripts/install_vehicle_units.sh --router "$(command -v mavlink-routerd)"
 RDK$ loginctl show-user sunrise -p Linger          # Linger=yes (enabled for the camera in v0.1.5)
 RDK$ sudo usermod -aG dialout sunrise              # only needed for a USB/UART flight controller
 ```
