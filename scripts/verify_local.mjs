@@ -78,6 +78,8 @@ try {
     mockConfig.allowed_origins = mockConfig.allowed_origins.map((origin) =>
       origin.replace(":8088", `:${dashboardPort}`),
     );
+    // Keep mock state (video config, password file) inside this QA run.
+    mockConfig.state_dir = join(tmp, "state");
     const configPath = join(tmp, "mock.json");
     writeFileSync(configPath, JSON.stringify(mockConfig));
     const env = { ...process.env, RDK_CONFIG: configPath };

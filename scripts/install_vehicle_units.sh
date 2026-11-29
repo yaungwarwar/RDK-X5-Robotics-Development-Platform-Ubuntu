@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install (or remove) the two user-level vehicle units for the current user.
+# Install (or remove) the user-level vehicle and video units for the current user.
 # Run on the target as the service user, never as root. Nothing is started or
 # enabled: the backend starts the units, and restarts them after a reboot if the
 # autopilot was running (BlueOS behaviour), so the units have no boot wiring.
@@ -17,7 +17,7 @@ while (($#)); do
   esac
 done
 [[ $EUID -ne 0 ]] || { echo "Run as the service user, not root." >&2; exit 1; }
-units=(rdk-mavlink-router.service rdk-sitl.service)
+units=(rdk-mavlink-router.service rdk-sitl.service rdk-video.service)
 dest="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 if ((uninstall)); then
   systemctl --user stop "${units[@]}" 2>/dev/null || true
@@ -31,5 +31,6 @@ fi
 mkdir -p -- "$dest"
 sed "s|@ROUTER_BINARY@|$router|" "$root/services/user/rdk-mavlink-router.service" > "$dest/rdk-mavlink-router.service"
 install -m 0644 "$root/services/user/rdk-sitl.service" "$dest/rdk-sitl.service"
+install -m 0644 "$root/services/user/rdk-video.service" "$dest/rdk-video.service"
 systemctl --user daemon-reload
 echo "Installed ${units[*]} into $dest (not started)."

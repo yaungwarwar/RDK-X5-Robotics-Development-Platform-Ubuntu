@@ -83,6 +83,13 @@ class VehicleSettings(BaseModel):
         return self
 
 
+class VideoSettings(BaseModel):
+    """BlueOS-style Video Streams (hardware H.264 over RTP/UDP). Off until enabled."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    enabled: bool = False
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     mode: Literal["native", "mock"] = "native"
@@ -103,8 +110,10 @@ class Settings(BaseModel):
     storage_paths: list[str] = ["/"]
     auth: AuthSettings = AuthSettings()
     vehicle: VehicleSettings = VehicleSettings()
+    video: VideoSettings = VideoSettings()
     # Writable state (vehicle.json, generated configs, firmware, password hash).
-    # None means ~/.local/state/rdk-platform, which matches systemd's %S/rdk-platform.
+    # None means ~/.local/state/rdk-platform (the user units use %h/.local/state/rdk-platform;
+    # not %S, which is ~/.config for user units on systemd 249 / Ubuntu 22.04).
     state_dir: str | None = None
 
     @field_validator("state_dir")

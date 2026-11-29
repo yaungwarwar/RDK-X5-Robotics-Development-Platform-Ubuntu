@@ -36,8 +36,13 @@ activation journal and logs. The recovery copy in `backup/recovery/upgrade.py`
 supports explicit rollback with `--transaction /path/to/backup/transaction.json`.
 Automatic rollback failures are reported and recorded as FAILED; do not treat
 them as a successful restoration. Resolve the recorded problem and review the
-actual installed and backup paths before attempting recovery. See the [historical upgrade evidence](V0.1.3_PHYSICAL_ACCEPTANCE.md). Physical rollback remains untested.
+actual installed and backup paths before attempting recovery. No physical
+upgrade or rollback has been validated with these changes.
 
 ## Direct migration paths
 
-The v0.1.3 tool supports upgrading an installed v0.1.2 from a fresh staging directory with a new private backup. The rollback target is v0.1.2. Preserve all older transactions and the recovery scripts stored with each backup. The active generated Compose configuration is authoritative.
+The v0.1.3 tool supports operational `/home/sunrise/rdk-platform` (0.1.2) to fresh `/home/sunrise/rdk-platform-0.1.3`, with new backup `/home/sunrise/rdk-backups/before-0.1.3`; rollback restores 0.1.2. Preserve `/home/sunrise/rdk-backups/before-0.1.2` and older transactions. The previous 0.1.0 → 0.1.2 recovery tool remains with its own backup. The active generated compatibility configuration is authoritative; do not use the stale base Compose file. Physical v0.1.3 upgrade and rollback remain unvalidated.
+
+## Remediation update — migration matrix and noninteractive privileges (REM-002)
+
+`scripts/upgrade.py` now selects a migration only from an explicit reviewed table. The only reviewed path is v0.1.2 → v0.1.3. v0.1.3 → v0.2.0 is recorded as known but unreviewed and is rejected, as is every other pair (repeat, downgrade, skipped release, malformed `VERSION`), before the backup directory, journal or any command is created. Every privileged command is `sudo -n`; a `sudo -n true` probe runs before preparation, immediately before the activation stop, and at the start of rollback. Missing noninteractive privileges stop preparation and activation with nothing changed; during rollback the journal records `FAILED`/`ROLLING_BACK`, no directory is moved and the recovery copy is retained, so rollback can be repeated once privileges are available. Restricted sudoers rules that permit only the documented `systemctl` commands but not `true` will fail the probe; that configuration needs explicit review. Recovery copies already created on the target by earlier transactions are unchanged and still contain the earlier script.

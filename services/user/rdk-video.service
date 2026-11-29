@@ -1,0 +1,14 @@
+# User-level unit (installed to ~/.config/systemd/user/ by scripts/install_vehicle_units.sh).
+# Started/stopped only by the RDK Control Center "Video Streams" page; no boot wiring.
+# Runs under the system Python because it needs D-Robotics hobot_vio.
+[Unit]
+Description=RDK Control Center video streams (hardware H.264 over RTP/UDP)
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/rdk-platform/scripts/video_stream.py %h/.local/state/rdk-platform/video-worker.json
+KillSignal=SIGTERM
+TimeoutStopSec=10
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes

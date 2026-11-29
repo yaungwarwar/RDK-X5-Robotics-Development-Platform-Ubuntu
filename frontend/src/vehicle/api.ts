@@ -8,7 +8,7 @@ export type ControlResult<T> =
 
 export async function post<T>(
   path: string,
-  header: "vehicle-control" | "auth",
+  header: "vehicle-control" | "video-control" | "auth",
   body?: unknown,
 ): Promise<ControlResult<T>> {
   try {

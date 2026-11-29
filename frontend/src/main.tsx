@@ -32,8 +32,10 @@ import {
   Radio,
   Server,
   ShieldCheck,
+  SlidersHorizontal,
   Thermometer,
   Wifi,
+  Wrench,
   X,
   Zap,
 } from "lucide-react";
@@ -41,11 +43,17 @@ import type { Metric, Snapshot } from "./types";
 import { useTelemetry } from "./telemetry";
 import { VehiclePage } from "./vehicle/VehiclePage";
 import { MavlinkPage } from "./vehicle/MavlinkPage";
+import { ParametersPage } from "./vehicle/ParametersPage";
+import { SetupPage } from "./vehicle/SetupPage";
+import { VideoStreams } from "./vehicle/VideoStreams";
 import "./style.css";
+import "./theme-blueos.css";
 const pages = [
   ["Overview", Gauge],
   ["Vehicle", Plane],
   ["MAVLink", Radio],
+  ["Parameters", SlidersHorizontal],
+  ["Setup", Wrench],
   ["Hardware", Cpu],
   ["Cameras", Camera],
   ["BPU", Zap],
@@ -55,12 +63,28 @@ const pages = [
   ["Diagnostics", FileText],
   ["About", CircleHelp],
 ] as const;
+// Menu labels follow BlueOS names; the keys stay stable for state and links.
+const labels: Record<string, string> = {
+  Overview: "Home",
+  Vehicle: "Autopilot Firmware",
+  MAVLink: "MAVLink Inspector",
+  Parameters: "Autopilot Parameters",
+  Setup: "Vehicle Setup",
+  Hardware: "System Information",
+  Cameras: "Video Streams",
+  Containers: "Available Services",
+  About: "Version",
+};
+const label = (name: string) => labels[name] ?? name;
 const subtitles: Record<string, string> = {
   Overview: "A live view of your robotics platform.",
   Vehicle: "Autopilot board, SITL firmware and the MAVLink server.",
   MAVLink: "Every MAVLink message the dashboard receives.",
+  Parameters: "View, search, edit, import and export autopilot parameters.",
+  Setup: "Frame, sensor calibration, reboot and autopilot messages.",
   Hardware: "Compute, memory and thermal interfaces.",
-  Cameras: "Stereo camera discovery without image subscriptions.",
+  Cameras:
+    "Stream the stereo camera to ground stations; camera discovery and power.",
   BPU: "Native accelerator interfaces and availability.",
   ROS2: "Read-only discovery of the native ROS2 graph.",
   Network: "Interface state and measured traffic.",
@@ -105,6 +129,25 @@ function Reading({
       ) : (
         fmt(m.value, digits)
       )}
+    </span>
+  );
+}
+function percent(m: Metric<number> | undefined) {
+  return m?.value == null ? "—" : `${Math.round(m.value)}%`;
+}
+function TopWidget({
+  icon,
+  label,
+  value,
+}: {
+  icon: ReactNode;
+  label: string;
+  value: string;
+}) {
+  return (
+    <span className="top-widget" title={label} aria-label={`${label} ${value}`}>
+      {icon}
+      <b>{value}</b>
     </span>
   );
 }
@@ -787,6 +830,8 @@ function App() {
     );
   else if (page === "Vehicle") content = <VehiclePage />;
   else if (page === "MAVLink") content = <MavlinkPage />;
+  else if (page === "Parameters") content = <ParametersPage />;
+  else if (page === "Setup") content = <SetupPage />;
   else if (page === "Hardware")
     content = (
       <>
@@ -839,6 +884,7 @@ function App() {
   else if (page === "Cameras")
     content = (
       <>
+        <VideoStreams />
         <div className="notice">
           <ShieldCheck size={19} />
           <div>
@@ -1269,13 +1315,22 @@ function App() {
             <small>ROBOTICS MANAGEMENT</small>
           </div>
         </a>
-        <div className="sidebar-section">WORKSPACE</div>
+        <div className="vehicle-banner" title="Companion computer">
+          <Plane size={18} />
+          <div>
+            <b>{fmt(d?.system?.hostname?.value ?? "RDK X5")}</b>
+            <small>
+              D-Robotics RDK X5 ·{" "}
+              {s?.mode === "mock" ? "simulated" : "on board"}
+            </small>
+          </div>
+        </div>
         <nav aria-label="Main navigation">
           {pages.map(([name, Icon]) => (
             <button
               key={name}
               className={page === name ? "active" : ""}
-              title={name}
+              title={label(name)}
               aria-current={page === name ? "page" : undefined}
               onClick={() => {
                 setPage(name);
@@ -1284,7 +1339,7 @@ function App() {
               }}
             >
               <Icon size={19} />
-              <span>{name}</span>
+              <span>{label(name)}</span>
               {name === "Overview" && <i />}
             </button>
           ))}
@@ -1331,18 +1386,58 @@ function App() {
             >
               {mobile ? <X size={20} /> : <Menu size={20} />}
             </button>
-            <span className="breadcrumb">
-              Workspace <ChevronRight size={14} /> <b>{page}</b>
-            </span>
+            <TopWidget
+              icon={<Cpu size={18} />}
+              label="CPU usage"
+              value={percent(d?.cpu.overall)}
+            />
+            <TopWidget
+              icon={<Thermometer size={18} />}
+              label="CPU temperature"
+              value={
+                d?.thermal.cpu.value == null
+                  ? "—"
+                  : `${Math.round(d.thermal.cpu.value)}°C`
+              }
+            />
+            <TopWidget
+              icon={<Layers size={18} />}
+              label="Memory usage"
+              value={percent(d?.memory.percent)}
+            />
+            <TopWidget
+              icon={<HardDrive size={18} />}
+              label="Disk usage"
+              value={percent(volume?.percent)}
+            />
           </div>
           <div className="topbar-right">
-            <span className="readonly">
-              <ShieldCheck size={14} />
-              {page === "Vehicle" || page === "Cameras"
-                ? "Guarded control"
-                : "Read-only"}
+            {d?.network.interfaces
+              .filter(
+                (i) => i.name !== "lo" && !/^(docker|veth|br-)/.test(i.name),
+              )
+              .map((i) => {
+                const Icon = /^wl/.test(i.name) ? Wifi : Network;
+                return (
+                  <span
+                    key={i.name}
+                    className={`top-net ${i.up.value ? "up" : "down"}`}
+                    title={`${i.name}: ${i.up.value ? "up" : "down"} ${fmt(i.addresses.value)}`}
+                  >
+                    <Icon size={18} />
+                  </span>
+                );
+              })}
+            <span
+              className="readonly"
+              title={
+                ["Vehicle", "Cameras", "Parameters", "Setup"].includes(page)
+                  ? "Guarded control"
+                  : "Read-only"
+              }
+            >
+              <ShieldCheck size={16} />
             </span>
-            <span className="top-divider" />
             <Status
               ok={connected && !stale}
               label={
@@ -1359,7 +1454,7 @@ function App() {
           <div className="page-heading">
             <div>
               <div className="eyebrow">RDK X5 / CONTROL CENTER</div>
-              <h1>{page}</h1>
+              <h1>{label(page)}</h1>
               <p>{subtitles[page]}</p>
             </div>
             <div className="live-info">

@@ -613,3 +613,13 @@ def test_stream_request_only_while_position_missing():
     client.stats.record("GLOBAL_POSITION_INT", 1, 1, {"lat": 0, "lon": 0, "relative_alt": 0})
     client._request_streams(conn)
     assert len(sent) == 1  # streams flowing: nothing more is sent
+
+
+def test_user_units_use_explicit_state_path():
+    """%S is ~/.config for user units on systemd 249 (Ubuntu 22.04, the RDK); found on target."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    for name in ("rdk-mavlink-router.service", "rdk-sitl.service"):
+        unit = (root / "services/user" / name).read_text()
+        assert "%S" not in unit and "%h/.local/state/rdk-platform/" in unit

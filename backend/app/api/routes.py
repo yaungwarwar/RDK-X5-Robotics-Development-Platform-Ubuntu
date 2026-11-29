@@ -70,6 +70,8 @@ def camera_control_action(action: str, request: Request):
     guard(request, CONTROL_HEADER_VALUE)
     from app.adapters.camera_control import CameraControlError
 
+    if action == "start" and request.app.state.video.active():
+        raise HTTPException(409, "The camera is streaming video; stop Video Streams first")
     snapshot = request.app.state.monitor.snapshot()
     node = None
     if snapshot is not None:

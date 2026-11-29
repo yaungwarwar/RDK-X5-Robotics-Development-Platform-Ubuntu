@@ -3,6 +3,13 @@
 import time
 
 from app.adapters.mavlink_client import MessageStats, summarize
+from app.adapters.parameters import (
+    CMD_DO_START_MAG_CAL,
+    CMD_PREFLIGHT_REBOOT_SHUTDOWN,
+    ParameterStore,
+    StatusLog,
+    VehicleLinkMixin,
+)
 from app.adapters.sitl import CHANNELS, DEFAULT_FRAME, FRAMES, VEHICLES
 from app.adapters.vehicle import (
     BAUDS,
@@ -139,7 +146,48 @@ class MockVehicleManager:
         return self.status()
 
 
-class MockMavlink:
+# A small, realistic ArduCopter parameter set: (name, value, MAV_PARAM_TYPE).
+MOCK_PARAMS = [
+    ("AHRS_EKF_TYPE", 3, 2),
+    ("ANGLE_MAX", 3000, 4),
+    ("ARMING_CHECK", 1, 6),
+    ("BATT_CAPACITY", 3300, 6),
+    ("BATT_MONITOR", 4, 2),
+    ("COMPASS_OFS_X", 5.0, 9),
+    ("COMPASS_OFS_Y", 13.0, 9),
+    ("COMPASS_OFS_Z", -18.0, 9),
+    ("COMPASS_USE", 1, 2),
+    ("EK3_ENABLE", 1, 2),
+    ("FENCE_ENABLE", 0, 2),
+    ("FLTMODE1", 0, 2),
+    ("FLTMODE2", 2, 2),
+    ("FLTMODE3", 5, 2),
+    ("FLTMODE4", 6, 2),
+    ("FLTMODE5", 9, 2),
+    ("FLTMODE6", 4, 2),
+    ("FRAME_CLASS", 1, 2),
+    ("FRAME_TYPE", 1, 2),
+    ("FS_GCS_ENABLE", 0, 2),
+    ("FS_THR_ENABLE", 1, 2),
+    ("GPS_TYPE", 1, 2),
+    ("INS_ACCOFFS_X", 0.001, 9),
+    ("INS_ACCOFFS_Y", -0.002, 9),
+    ("INS_ACCOFFS_Z", 0.004, 9),
+    ("INS_GYROFFS_X", 0.0, 9),
+    ("LOG_BITMASK", 176126, 6),
+    ("PILOT_SPEED_UP", 250, 4),
+    ("RTL_ALT", 1500, 4),
+    ("SERIAL1_BAUD", 57, 6),
+    ("SERIAL1_PROTOCOL", 2, 2),
+    ("SYSID_MYGCS", 255, 4),
+    ("SYSID_THISMAV", 1, 4),
+    ("WPNAV_SPEED", 500.0, 9),
+    ("WPNAV_SPEED_DN", 150.0, 9),
+    ("WPNAV_SPEED_UP", 250.0, 9),
+]
+
+
+class MockMavlink(VehicleLinkMixin):
     """Synthesises a hovering copter at Kawachi while the mock autopilot runs."""
 
     mode = "mock"
@@ -148,6 +196,30 @@ class MockMavlink:
         self.manager, self.stale_after, self.clock = manager, stale_after, clock
         self.stats = MessageStats(clock)
         self.enabled = True
+        self.params = ParameterStore(clock)
+        self.status = StatusLog(clock)
+        self.values = {name: (value, ptype) for name, value, ptype in MOCK_PARAMS}
+
+    def _autopilot(self):
+        self._feed()
+        return super()._autopilot()
+
+    def _send_param_list(self, source):
+        for index, (name, (value, ptype)) in enumerate(sorted(self.values.items())):
+            self.params.update(name, value, ptype, len(self.values), index, source)
+
+    def _send_param_set(self, source, name, value, ptype):
+        self.values[name] = (value, ptype)
+        self.params.update(name, value, ptype, len(self.values), 65535, source)
+
+    def _send_command(self, source, cmd, args):
+        if cmd == CMD_PREFLIGHT_REBOOT_SHUTDOWN:
+            self.status.add("Rebooting (MOCK)", 6)
+        elif cmd == CMD_DO_START_MAG_CAL:
+            self.status.add("Mag cal started (MOCK)", 6)
+            self.status.add("Mag cal complete (MOCK)", 6)
+        else:
+            self.status.add("Calibration successful (MOCK)", 6)
 
     def start(self):
         pass
