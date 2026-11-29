@@ -104,7 +104,8 @@ class Settings(BaseModel):
     auth: AuthSettings = AuthSettings()
     vehicle: VehicleSettings = VehicleSettings()
     # Writable state (vehicle.json, generated configs, firmware, password hash).
-    # None means ~/.local/state/rdk-platform, which matches systemd's %S/rdk-platform.
+    # None means ~/.local/state/rdk-platform (the user units use %h/.local/state/rdk-platform;
+    # not %S, which is ~/.config for user units on systemd 249 / Ubuntu 22.04).
     state_dir: str | None = None
 
     @field_validator("state_dir")

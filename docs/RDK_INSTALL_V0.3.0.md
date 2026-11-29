@@ -153,6 +153,13 @@ RDK$ loginctl show-user sunrise -p Linger          # Linger=yes (enabled for the
 RDK$ sudo usermod -aG dialout sunrise              # only needed for a USB/UART flight controller
 ```
 
+**v0.3.0 only, required on Ubuntu 22.04:** the shipped units use `%S`, which systemd 249 resolves to `~/.config` for user units. Point them at the real state folder (fixed in 0.3.1):
+
+```bash
+RDK$ sed -i 's|%S/rdk-platform|%h/.local/state/rdk-platform|g' ~/.config/systemd/user/rdk-sitl.service ~/.config/systemd/user/rdk-mavlink-router.service
+RDK$ systemctl --user daemon-reload
+```
+
 **6e. Restart.**
 
 ```bash
@@ -193,6 +200,18 @@ RDK$ install -m 0700 build/sitl/bin/arducopter ~/.local/state/rdk-platform/sitl/
 ```
 
 Note: installing firmware from the dashboard again overwrites this binary.
+
+## 8b. Optional: run headless like BlueOS
+
+The RDK image boots to an XFCE desktop and runs `x11vnc` as root on port 5900. Nothing in this project needs either. To run headless (the packages stay installed):
+
+```bash
+RDK$ sudo systemctl disable --now x11vnc.service
+RDK$ sudo systemctl set-default multi-user.target
+RDK$ sudo systemctl stop lightdm.service
+```
+
+To undo: `sudo systemctl set-default graphical.target && sudo systemctl enable --now x11vnc.service && sudo systemctl start lightdm.service`.
 
 ## 9. Undo
 

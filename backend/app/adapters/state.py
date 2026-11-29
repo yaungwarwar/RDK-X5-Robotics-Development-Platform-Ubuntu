@@ -1,7 +1,7 @@
 """Owner-only writable state for v0.3.0 control features.
 
 Everything the backend writes lives under one directory (default
-``~/.local/state/rdk-platform``, i.e. systemd's ``%S/rdk-platform``). Files are
+``~/.local/state/rdk-platform``; the user units name it ``%h/.local/state/rdk-platform``). Files are
 written atomically with mode 0600 and symlinks are never followed.
 """
 

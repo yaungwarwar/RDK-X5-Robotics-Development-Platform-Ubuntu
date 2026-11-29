@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1 — unreleased
+
+- Vehicle user units name the state folder as `%h/.local/state/rdk-platform`.
+  On systemd 249 (Ubuntu 22.04, the RDK X5) `%S` in user units is `~/.config`,
+  so the v0.3.0 units could not find their files. Found during RDK acceptance
+  on 2026-11-29; the installed units on the RDK were patched in place.
+
 ## 0.3.0 — BlueOS-style vehicle platform, Phases 0–2
 
 - Vehicle page (BlueOS "Autopilot Firmware"): choose the board (SITL, discovered
