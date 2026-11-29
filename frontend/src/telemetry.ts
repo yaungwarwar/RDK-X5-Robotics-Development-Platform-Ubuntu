@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
 import type { Snapshot } from "./types";
+import {
+  isDiscontinuity,
+  reconnectDelayMs,
+  watchdogTimeoutMs,
+} from "./telemetryPolicy";
 
 // Reject incomplete data at the transport boundary rather than inventing readings.
 function completeSnapshot(value: unknown): value is Snapshot {
@@ -99,16 +104,22 @@ export function useTelemetry() {
       retry: ReturnType<typeof setTimeout> | undefined,
       watchdog: ReturnType<typeof setTimeout> | undefined,
       attempt = 0;
-    let lastSequence = -1,
-      lastTimestamp = "";
+    let last: { sequence: number; timestamp: string } | null = null;
+    // Survives reconnects so a restarted backend is given the advertised
+    // quiet period before its first sample; the floor applies until known.
+    let advertisedInterval: number | undefined;
     const connect = () => {
       if (stopped) return;
       socket = new WebSocket(
         `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/v1/telemetry`,
       );
+      const current = socket;
       const resetWatchdog = () => {
         clearTimeout(watchdog);
-        watchdog = setTimeout(() => socket?.close(), 10000);
+        watchdog = setTimeout(
+          () => current.close(),
+          watchdogTimeoutMs(advertisedInterval),
+        );
       };
       socket.onopen = () => {
         setConnected(true);
@@ -123,24 +134,19 @@ export function useTelemetry() {
           }
           setInvalid(false);
           attempt = 0;
+          advertisedInterval = next.interval_seconds;
           resetWatchdog();
           setSnapshot(next);
           if (
-            next.sequence !== lastSequence ||
-            next.timestamp !== lastTimestamp
+            last === null ||
+            next.sequence !== last.sequence ||
+            next.timestamp !== last.timestamp
           ) {
-            const elapsed = lastTimestamp
-              ? Date.parse(next.timestamp) - Date.parse(lastTimestamp)
-              : 0;
-            const missed =
-              lastTimestamp !== "" &&
-              (next.sequence > lastSequence + 1 ||
-                elapsed > Math.max(2500, next.interval_seconds * 2500));
+            const missed = isDiscontinuity(last, next);
             setHistory((h) =>
               [...h, ...(missed ? [null] : []), next].slice(-60),
             );
-            lastSequence = next.sequence;
-            lastTimestamp = next.timestamp;
+            last = { sequence: next.sequence, timestamp: next.timestamp };
           }
         } catch {
           socket?.close();
@@ -150,8 +156,7 @@ export function useTelemetry() {
       socket.onclose = () => {
         clearTimeout(watchdog);
         setConnected(false);
-        if (!stopped)
-          retry = setTimeout(connect, Math.min(1000 * 2 ** attempt++, 10000));
+        if (!stopped) retry = setTimeout(connect, reconnectDelayMs(attempt++));
       };
     };
     connect();

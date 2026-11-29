@@ -48,9 +48,9 @@ def test_api_endpoints(app, path):
 
 def test_release_version_consistent_in_health_and_snapshot(app):
     with TestClient(app) as client:
-        assert app.version == "0.1.3"
-        assert client.get("/api/v1/health").json()["version"] == "0.1.3"
-        assert client.get("/api/v1/snapshot").json()["version"] == "0.1.3"
+        assert app.version == "0.3.0"
+        assert client.get("/api/v1/health").json()["version"] == "0.3.0"
+        assert client.get("/api/v1/snapshot").json()["version"] == "0.3.0"
         monitor = app.state.monitor
         assert monitor.task is not None and not monitor.task.done()
     assert monitor.task.done()

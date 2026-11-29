@@ -1,0 +1,75 @@
+# PROPOSED runtime hash lock (REM-007). Not yet used by install/upgrade.
+# Generated offline from local wheel caches on 2026-11-27; same pins as
+# backend/requirements.txt, no version changes. One hash per locked wheel:
+# x86_64 workstation wheels and aarch64 (CPython 3.10, manylinux2014) wheels.
+# Install: pip install --no-index --find-links <wheelhouse> --require-hashes -r <this file>
+
+fastapi==0.162.5 \
+    --hash=sha256:5303c67415fde762889ca337db79d27b755b8bd09cef314fa7a4340bb30bfd2b
+
+uvicorn==0.38.0 \
+    --hash=sha256:48c0afd214ceb59340075b4a052ea1ee91c16fbc2a9b1469cca0e54566977b02
+
+psutil==7.1.3 \
+    --hash=sha256:3bb428f9f05c1225a558f53e30ccbad9930b11c3fc206836242de1091d3e7dd3 \
+    --hash=sha256:56d974e02ca2c8eb4812c3f76c30e28836fffc311d55d979f1465c1feeb2b68b
+
+pydantic==2.12.4 \
+    --hash=sha256:92d3d202a745d46f9be6df459ac5a064fdaa3c1c4cd8adcfa332ccf3c05f871e
+
+websockets==15.0.1 \
+    --hash=sha256:0fdfe3e2a29e4db3659dbd5bbf04560cea53dd9610273917799f1cde46aa725e \
+    --hash=sha256:ac1e5c9054fe23226fb11e05a6e630837f074174c4c2f0fe442996112a6de4fb
+
+starlette==1.7.0 \
+    --hash=sha256:67f8e99895493dd2911a03f11314af6ceebeae4e704bb9f43dfc6a9db151c93e
+
+anyio==4.16.0 \
+    --hash=sha256:c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026
+
+idna==3.20 \
+    --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
+
+typing-extensions==4.16.0 \
+    --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
+
+opentelemetry-api==1.45.2 \
+    --hash=sha256:2cbd737377e710ee740d261c94e93fa0f08e6d037c18f17513cc0a2d94479a34
+
+pydantic-core==2.41.5 \
+    --hash=sha256:5921a4d3ca3aee735d9fd163808f5e8dd6c6972101e4adbda9a4667908849b97 \
+    --hash=sha256:100baa204bb412b74fe285fb0f3a385256dad1d1879f0a5cb1499ed2e83d132a
+
+annotated-types==0.7.0 \
+    --hash=sha256:1f02e8b43a8fbbc3f3e0d4f0f4bfc8131bcb4eebe8849b8e5c773f3a1c582a53
+
+annotated-doc==0.0.4 \
+    --hash=sha256:571ac1dc6991c450b25a9c2d84a3705e2ae7a53467b5d111c24fa8baabbed320
+
+typing-inspection==0.4.2 \
+    --hash=sha256:4ed1cacbdc298c220f1bd249ed5287caa16f34d44ef4e9c3d0cbad5b521545e7
+
+click==8.3.1 \
+    --hash=sha256:981153a64e25f12d547d3426c367a4857371575ee7ad18df2a6183ab0545b2a6
+
+h11==0.16.0 \
+    --hash=sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86
+
+exceptiongroup==1.3.1 ; python_version < "3.11" \
+    --hash=sha256:a7a39a3bd276781e98394987d3a5701d0c4edffb633bb7a5144577f82c773598
+
+# v0.3.0 vehicle support: PyPI sha256 digests (cp310 manylinux x86_64 + aarch64), fetched 2026-11-29.
+
+pymavlink==2.4.50 \
+    --hash=sha256:d9a472b6e29a1bd43fc086e9f88452a4cf53a52cb0f58d2b44f962b61f27d75b \
+    --hash=sha256:866143c7a74d8a03e3aff4111aff6b913f8a08f843f5ad08f22b9a58dfbcc21f
+
+lxml==6.2.0 \
+    --hash=sha256:8d7a81f37072107fbbd7c9f919c64abc16056b931b687456b8d98b019fe1705d \
+    --hash=sha256:97a5e8ff1f35c8ba6c96c9cfe102f5eb20807462ef8a6be84d97a8b9873782f3 \
+    --hash=sha256:a88435f036a1f6b10883465b98607590ba6ac1df46bb455694c6a05e8015c6a4 \
+    --hash=sha256:8714e0400fe5acaf9977fefb877642d551d5e7e38a479113bd562f514f1cfdfd
+
+fastcrc==0.5.0 \
+    --hash=sha256:3af29ca78f31919834b64750d12ad82ec29d0b8342878d411bf24d6b13e7a0d6 \
+    --hash=sha256:a456d604c78cdc65cedac3f7a4b622b09e9eff0dfb6973c713a397c380c2eed1

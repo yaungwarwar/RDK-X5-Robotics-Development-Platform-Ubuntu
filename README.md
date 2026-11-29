@@ -1,4 +1,6 @@
-# RDK Control Center — v0.2.0 development
+# RDK Control Center — v0.3.0
+
+**v0.3.0:** BlueOS-style vehicle support. Choose an autopilot board or built-in SITL, run a MAVLink server for Mission Planner and apps, and use a MAVLink Inspector. See [V0.3.0 architecture](docs/V0.3.0_ARCHITECTURE.md) and the [RDK install guide](docs/RDK_INSTALL_V0.3.0.md). The rest of this README describes the earlier releases.
 
 The installed physical release was last observed healthy at v0.1.3; current workstation development is v0.2.0. The camera laboratory is separate from the installed application. Physical testing is suspended pending confirmation of continuous active cooling. See the [current status](docs/IMPLEMENTATION_STATUS.md).
 

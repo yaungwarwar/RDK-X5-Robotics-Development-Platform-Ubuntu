@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.3.0 — BlueOS-style vehicle platform, Phases 0–2
+
+- Vehicle page (BlueOS "Autopilot Firmware"): choose the board (SITL, discovered
+  USB/UART flight controller, none), install ArduPilot SITL firmware
+  (Copter/Plane/Rover × stable/beta/dev), set SITL frame and home (default Drone
+  Field Kawachi), start/stop/restart the autopilot, and resume it after a reboot.
+- MAVLink server through `mavlink-routerd` (user unit): UDP 14550 like BlueOS,
+  app ports 14551–14553, TCP 5777, loopback endpoint for the dashboard.
+- MAVLink Inspector page and a `vehicle` section in telemetry snapshots.
+- Operator login (scrypt, HttpOnly SameSite=Strict session) and one shared write
+  guard for every POST; camera control moved onto it. Vehicle control on a
+  non-loopback host requires login.
+- New runtime dependency: pymavlink 2.4.50 (+ lxml, fastcrc), hash-locked.
+- See [docs/V0.3.0_ARCHITECTURE.md](docs/V0.3.0_ARCHITECTURE.md). Physical RDK
+  acceptance pending. Install: reviewed `0.1.5 → 0.3.0` transaction plus an
+  explicit enable step, see [docs/RDK_INSTALL_V0.3.0.md](docs/RDK_INSTALL_V0.3.0.md).
+
+## 0.1.5 — camera power control
+
+- Cameras tab: owner-enabled camera on/off (user-level `rdk-camera.service`),
+  the only write path; disabled by default, same-origin + header guarded,
+  refuses to start while a camera runs outside dashboard control.
+- Camera laboratory: stacked 1088 × 2560 combined NV12 frames are decimated to
+  the preview bounds instead of being rejected.
+
+## 0.1.4 — maintenance (remediation)
+
+- Dashboard WebSocket watchdog follows the advertised sampling interval
+  (0.2–60 s) instead of a fixed 10 s; backend restarts mark a history gap.
+- Upgrade transaction uses an explicit reviewed migration table (0.1.2 → 0.1.3
+  only), rejects all other paths before any change, and runs every privileged
+  command with `sudo -n` after a noninteractive probe.
+- Camera laboratory: explicit `cleanup_failed` quarantine in `/lab/status`,
+  explicit ACK protocol violations with close codes, and an IPC reader that
+  stops even when Python 3.10 absorbs a cancellation.
+- Deployed to the RDK as v0.1.4 on 2026-11-27 (dashboard and upgrade tooling).
+- Proposed (not adopted): digest-pinned Dockerfile, multi-architecture hash
+  lock, and `scripts/release_manifest.py` for manifests and provenance.
+
 ## 0.1.3 — development
 
 - Disable external ROS library logs for the fixed graph probe, preserving the

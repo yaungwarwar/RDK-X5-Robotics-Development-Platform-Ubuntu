@@ -16,6 +16,8 @@ TimeoutStopSec=15
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only
+# v0.3.0: the only writable path (vehicle state, generated configs, SITL firmware).
+ReadWritePaths=-/home/sunrise/.local/state/rdk-platform
 PrivateTmp=true
 InaccessiblePaths=-/run/docker.sock -/run/containerd/containerd.sock
 ProtectKernelTunables=true

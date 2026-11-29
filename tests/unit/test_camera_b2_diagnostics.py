@@ -29,6 +29,9 @@ class FakeNative:
     def metrics(self):
         return {}
 
+    def status(self):  # supervisor interface since REM-003
+        return {"state": "idle" if self.owner is None else "active"}
+
 
 def test_pending_error_and_frame_are_both_delivered_without_new_event(monkeypatch):
     monkeypatch.setattr(lab, "native", FakeNative())

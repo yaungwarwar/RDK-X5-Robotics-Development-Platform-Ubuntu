@@ -2,6 +2,8 @@ import { version as releaseVersion } from "../package.json";
 import {
   Component,
   StrictMode,
+  useCallback,
+  useEffect,
   useState,
   type ErrorInfo,
   type ReactNode,
@@ -25,6 +27,8 @@ import {
   Layers,
   Menu,
   Network,
+  Plane,
+  Power,
   Radio,
   Server,
   ShieldCheck,
@@ -35,9 +39,13 @@ import {
 } from "lucide-react";
 import type { Metric, Snapshot } from "./types";
 import { useTelemetry } from "./telemetry";
+import { VehiclePage } from "./vehicle/VehiclePage";
+import { MavlinkPage } from "./vehicle/MavlinkPage";
 import "./style.css";
 const pages = [
   ["Overview", Gauge],
+  ["Vehicle", Plane],
+  ["MAVLink", Radio],
   ["Hardware", Cpu],
   ["Cameras", Camera],
   ["BPU", Zap],
@@ -49,6 +57,8 @@ const pages = [
 ] as const;
 const subtitles: Record<string, string> = {
   Overview: "A live view of your robotics platform.",
+  Vehicle: "Autopilot board, SITL firmware and the MAVLink server.",
+  MAVLink: "Every MAVLink message the dashboard receives.",
   Hardware: "Compute, memory and thermal interfaces.",
   Cameras: "Stereo camera discovery without image subscriptions.",
   BPU: "Native accelerator interfaces and availability.",
@@ -272,6 +282,129 @@ function Detail({ name, m }: { name: string; m: Metric | undefined }) {
         )}
       </div>
     </div>
+  );
+}
+type CameraControlStatus = {
+  unit: string;
+  enabled: boolean;
+  managed: boolean;
+  state: string | null;
+  sub_state: string | null;
+  pid: number | null;
+  reason: string | null;
+  last_action: { action: string; requested_at: number } | null;
+};
+function cameraPowerLabel(
+  s: CameraControlStatus | null,
+  externalNode: boolean,
+): [string, boolean | null] {
+  if (!s) return ["Checking", null];
+  if (!s.enabled) return ["Control disabled", null];
+  if (!s.managed) return ["Service not installed", null];
+  if (s.state === "active") return ["On", true];
+  if (s.state === "activating") return ["Starting", null];
+  if (s.state === "deactivating") return ["Stopping", null];
+  if (s.state === "failed") return ["failed", false];
+  if (externalNode) return ["Running outside dashboard", null];
+  return ["Off", false];
+}
+function CameraPower({ nodePresent }: { nodePresent: boolean | null }) {
+  const [status, setStatus] = useState<CameraControlStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const refresh = useCallback(async () => {
+    try {
+      const response = await fetch("/api/v1/camera/control", {
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      setStatus((await response.json()) as CameraControlStatus);
+    } catch {
+      setStatus(null);
+      setMessage("Camera control status unavailable");
+    }
+  }, []);
+  useEffect(() => {
+    void refresh();
+    const timer = setInterval(() => void refresh(), 3000);
+    return () => clearInterval(timer);
+  }, [refresh]);
+  const act = async (action: "start" | "stop") => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const response = await fetch(`/api/v1/camera/control/${action}`, {
+        method: "POST",
+        headers: { "X-RDK-Request": "camera-control" },
+      });
+      const body = (await response.json().catch(() => null)) as
+        | (CameraControlStatus & { detail?: string })
+        | null;
+      if (!response.ok)
+        setMessage(body?.detail || `Request failed (HTTP ${response.status})`);
+      else if (body) setStatus(body);
+    } catch {
+      setMessage("Camera control request failed");
+    } finally {
+      setBusy(false);
+      void refresh();
+    }
+  };
+  const managedActive =
+    status?.state === "active" || status?.state === "activating";
+  // ROS discovery refreshes every ~10 s: right after a dashboard stop the node
+  // can still be listed. Treat that window as stopping, not as an external camera.
+  const recentStop =
+    status?.last_action?.action === "stop" &&
+    Date.now() / 1000 - status.last_action.requested_at < 20;
+  const external = !!nodePresent && !managedActive && !recentStop;
+  const [label, ok] =
+    recentStop && nodePresent && !managedActive
+      ? (["Stopping", null] as [string, null])
+      : cameraPowerLabel(status, external);
+  const usable = !!status?.enabled && !!status?.managed;
+  return (
+    <Panel
+      title="Camera power"
+      icon={<Power size={18} />}
+      aside={<Status ok={ok} label={label} />}
+    >
+      <p className="secondary camera-power-note">
+        Starts or stops the stereo camera service (
+        {status?.unit ?? "rdk-camera.service"}). This is the only control action
+        in the dashboard.
+      </p>
+      <div className="camera-power-actions">
+        <button
+          type="button"
+          className="action-button"
+          disabled={busy || !usable || managedActive || external}
+          onClick={() => void act("start")}
+        >
+          Turn camera on
+        </button>
+        <button
+          type="button"
+          className="action-button"
+          disabled={busy || !usable || !managedActive}
+          onClick={() => void act("stop")}
+        >
+          Turn camera off
+        </button>
+      </div>
+      {status?.reason && <p className="unavailable">{status.reason}</p>}
+      {external && (
+        <p className="unavailable">
+          A camera node is running that was not started here; stop it where it
+          was started before using these controls.
+        </p>
+      )}
+      {message && (
+        <p className="unavailable" role="alert">
+          {message}
+        </p>
+      )}
+    </Panel>
   );
 }
 function App() {
@@ -652,6 +785,8 @@ function App() {
         </div>
       </>
     );
+  else if (page === "Vehicle") content = <VehiclePage />;
+  else if (page === "MAVLink") content = <MavlinkPage />;
   else if (page === "Hardware")
     content = (
       <>
@@ -707,14 +842,22 @@ function App() {
         <div className="notice">
           <ShieldCheck size={19} />
           <div>
-            <b>Passive camera monitoring</b>
+            <b>Camera monitoring and power</b>
             <p>
-              Discovery checks publishers and the /mipi_cam node. It does not
-              start capture or subscribe to raw images. Publisher presence does
-              not confirm image quality or frame rate.
+              Discovery checks publishers and the /mipi_cam node without
+              subscribing to images. Camera power starts or stops the camera
+              service only when you press a button. Publisher presence does not
+              confirm image quality or frame rate.
             </p>
           </div>
         </div>
+        <CameraPower
+          nodePresent={
+            d?.cameras.node_present.stale
+              ? null
+              : (d?.cameras.node_present.value ?? null)
+          }
+        />
         <Panel
           title="GS130WI stereo camera"
           icon={<Camera size={18} />}
@@ -1068,7 +1211,7 @@ function App() {
               reverse proxy in Docker.
             </p>
             <div className="about-tags">
-              <span>Read-only</span>
+              <span>BlueOS-style vehicle control</span>
               <span>ARM64 target</span>
               <span>No BlueOS dependency</span>
             </div>
@@ -1195,7 +1338,9 @@ function App() {
           <div className="topbar-right">
             <span className="readonly">
               <ShieldCheck size={14} />
-              Read-only
+              {page === "Vehicle" || page === "Cameras"
+                ? "Guarded control"
+                : "Read-only"}
             </span>
             <span className="top-divider" />
             <Status

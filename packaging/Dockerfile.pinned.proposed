@@ -1,0 +1,33 @@
+# PROPOSED (REM-007) - not used by any build, compose file or upgrade.
+# Identical to frontend/Dockerfile except that base images are referenced by
+# multi-architecture index digest. Digests were read from Docker Hub on
+# 2026-11-27T03:20Z for the existing tags; they are what those tags point to
+# today, NOT proven to be the bases of the deployed v0.1.3 image. Adopting them
+# changes base-image content and requires review, an ARM64 build and testing.
+#
+# node:22-alpine      index sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+#   linux/arm64/v8    manifest sha256:286344ef340c151df65af44a8c8cf2996c1783073d49b88fabcf90a56ea82023
+#   linux/amd64       manifest sha256:12f54cafa58d0e96554ae05871e29663ff7241836377dc9a7916449b8adb062c
+# nginx:stable-alpine index sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+#   linux/arm64/v8    manifest sha256:4bd7abff67b3541b9f2ff905196b1f29d204c167c238af6f05f49f2fb061788f
+#   linux/amd64       manifest sha256:0616b208d25086f7a903e993626c56193787307fec4423bf7d3ce77194d2b1c5
+#
+# The index digest is architecture-neutral; the per-architecture digests are for
+# verification only (e.g. docker buildx imagetools inspect) and must never be
+# substituted for one another.
+FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS build
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --no-fund --no-audit
+COPY index.html tsconfig.json vite.config.ts ./
+COPY src ./src
+COPY public ./public
+RUN npm run build
+
+FROM nginx:stable-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+COPY --from=build /app/dist /usr/share/nginx/html
+COPY nginx.conf /etc/nginx/nginx.conf
+USER 101:101
+EXPOSE 8088
+ENTRYPOINT ["nginx"]
+CMD ["-g", "daemon off;"]

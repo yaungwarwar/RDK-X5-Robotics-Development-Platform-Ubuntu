@@ -1,5 +1,11 @@
 # Security
 
+> **v0.3.0:** the dashboard gains guarded vehicle control (operator login,
+> Origin + `X-RDK-Request` guard, fixed POST routes) and exposes MAVLink on UDP
+> 14550–14553 / TCP 5777 like BlueOS. MAVLink itself is unauthenticated. See
+> [V0.3.0_ARCHITECTURE.md](V0.3.0_ARCHITECTURE.md#security-changes-from-v01x).
+> The v0.1.x statements below describe the earlier read-only releases.
+
 **Current scope:** v0.1.3 was last observed running on the target; v0.2.0 is workstation development. The notes below include historical v0.1.x evidence and are not a current physical security assessment. The application still lacks authentication and TLS. See the [findings register](ENGINEERING_FINDINGS_REGISTER.md), [current status](IMPLEMENTATION_STATUS.md) and [unified QA guide](UNIFIED_QA_GUIDE.md). Restrict operational paths, addresses, host inventories, transaction IDs, backup contents and logs to private operator records before publishing documentation.
 
 The user reports successful local workstation proxy, origin, mutation and

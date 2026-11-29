@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 test("incomplete telemetry remains usable and reports missing data", async ({
   page,
@@ -78,6 +78,8 @@ test("all pages, responsive layout and mock identification", async ({
     fullPage: true,
   });
   for (const name of [
+    "Vehicle",
+    "MAVLink",
     "Hardware",
     "Cameras",
     "BPU",
@@ -281,4 +283,230 @@ test("existing browser tab tolerates the older API after rollback", async ({
     ).toBeVisible();
   }
   expect(errors).toEqual([]);
+});
+
+// REM-001: the watchdog follows the advertised sampling interval. The page
+// clock is virtual, so long quiet periods are exercised deterministically.
+for (const interval of [1, 10, 30, 60]) {
+  test(`quiet ${interval}s interval stays connected, then loss and backend restart are detected`, async ({
+    page,
+  }) => {
+    const template = await (await page.request.get("/api/v1/snapshot")).json();
+    const base = Date.UTC(2026, 0, 1, 12, 0, 0);
+    const watchdog = Math.max(10000, interval * 2000 + 5000);
+    const sample = (sequence: number, at: number, label: string) => {
+      const data = structuredClone(template);
+      data.sequence = sequence;
+      data.timestamp = new Date(at).toISOString();
+      data.interval_seconds = interval;
+      data.stale_after_seconds = Math.max(5, interval * 2.5);
+      data.stale = false;
+      data.data.system.hostname.value = label;
+      return JSON.stringify(data);
+    };
+    await page.clock.install({ time: base });
+    const sockets: { send: (message: string) => void }[] = [];
+    await page.routeWebSocket("**/ws/v1/telemetry", (ws) => {
+      sockets.push(ws);
+      if (sockets.length === 1) ws.send(sample(1, base, "quiet-1"));
+    });
+    await page.goto("/");
+    await expect(page.getByText("quiet-1")).toBeVisible();
+    await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+    let now = base;
+    for (let sequence = 2; sequence <= 4; sequence++) {
+      await page.clock.runFor(interval * 1000);
+      now += interval * 1000;
+      sockets[0].send(sample(sequence, now, `quiet-${sequence}`));
+      await expect(page.getByText(`quiet-${sequence}`)).toBeVisible();
+    }
+    expect(sockets).toHaveLength(1);
+    await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+    // Genuine silence: still connected just before the deadline, closed after.
+    await page.clock.runFor(watchdog - 1000);
+    expect(sockets).toHaveLength(1);
+    await page.clock.runFor(2000);
+    await expect(page.getByText("Reconnecting", { exact: true })).toBeVisible();
+    // Backoff was reset by the accepted samples: first retry after 1 s.
+    await page.clock.runFor(1500);
+    await expect.poll(() => sockets.length).toBe(2);
+    // Restarted backend: sequence starts again at 1.
+    now += watchdog + 2500;
+    sockets[1].send(sample(1, now, "restarted-1"));
+    await expect(page.getByText("restarted-1")).toBeVisible();
+    await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+    expect(sockets).toHaveLength(2);
+  });
+}
+
+// REM-016: owner-enabled camera power control through the real Nginx proxy.
+// The mock graph always lists /mipi_cam, so node presence is set explicitly.
+async function cameraPage(page: Page, nodePresent: boolean, mobile: boolean) {
+  await page.routeWebSocket("**/ws/v1/telemetry", (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((message) => {
+      const data = JSON.parse(String(message));
+      data.data.cameras.node_present.value = nodePresent;
+      ws.send(JSON.stringify(data));
+    });
+  });
+  await page.goto("/");
+  if (mobile)
+    await page.getByRole("button", { name: "Toggle navigation" }).click();
+  await page.getByRole("button", { name: "Cameras", exact: true }).click();
+  return page.locator("section", { hasText: "Camera power" });
+}
+
+test("camera power can be turned on and off from the Cameras tab", async ({
+  page,
+}, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const panel = await cameraPage(page, false, info.project.name === "mobile");
+  const on = panel.getByRole("button", { name: "Turn camera on" });
+  const off = panel.getByRole("button", { name: "Turn camera off" });
+  await expect(panel.getByText("Off", { exact: true })).toBeVisible();
+  await expect(off).toBeDisabled();
+  await on.click();
+  await expect(panel.getByText("On", { exact: true })).toBeVisible();
+  await expect(on).toBeDisabled();
+  await off.click();
+  await expect(panel.getByText("Off", { exact: true })).toBeVisible();
+  // Nginx still rejects every other write and requests lacking the header.
+  expect((await page.request.post("/api/v1/system")).status()).toBe(405);
+  const forged = await page.request.post("/api/v1/camera/control/start", {
+    headers: { Origin: "http://127.0.0.1:18088" },
+  });
+  expect(forged.status()).toBe(403);
+  const foreign = await page.request.post("/api/v1/camera/control/start", {
+    headers: {
+      Origin: "http://evil.example",
+      "X-RDK-Request": "camera-control",
+    },
+  });
+  expect(foreign.status()).toBe(403);
+  expect(errors).toEqual([]);
+});
+
+test("camera started outside the dashboard cannot be double-started", async ({
+  page,
+}, info) => {
+  // Fixed control status: independent of earlier actions on the shared mock.
+  await page.route("**/api/v1/camera/control", (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        unit: "rdk-camera.service",
+        managed: true,
+        state: "inactive",
+        sub_state: "dead",
+        pid: null,
+        reason: null,
+        last_action: null,
+      },
+    }),
+  );
+  const panel = await cameraPage(page, true, info.project.name === "mobile");
+  await expect(
+    panel.getByText("Running outside dashboard", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    panel.getByRole("button", { name: "Turn camera on" }),
+  ).toBeDisabled();
+  await expect(
+    panel.getByRole("button", { name: "Turn camera off" }),
+  ).toBeDisabled();
+});
+
+// v0.3.0: BlueOS-style vehicle flow against the mock backend through real Nginx.
+const VEHICLE = {
+  Origin: "http://127.0.0.1:8088",
+  "X-RDK-Request": "vehicle-control",
+};
+
+test("vehicle page: choose SITL, install firmware, start and see telemetry", async ({
+  page,
+}, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  // The mock backend is shared between projects: start from a stopped autopilot.
+  await page.request.post("/api/v1/vehicle/autopilot/stop", {
+    headers: VEHICLE,
+  });
+  await page.goto("/");
+  if (info.project.name === "mobile")
+    await page.getByRole("button", { name: "Toggle navigation" }).click();
+  await page.getByRole("button", { name: "Vehicle", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Vehicle", level: 1 }),
+  ).toBeVisible();
+  await page.getByRole("radio", { name: "SITL" }).check();
+  await page.getByRole("button", { name: "Set board", exact: true }).click();
+  await expect(page.getByText("Board set")).toBeVisible();
+  await page
+    .getByRole("button", { name: "Install firmware", exact: true })
+    .click();
+  await expect(page.getByText(/Installed: copter stable/)).toBeVisible();
+  await page
+    .getByRole("button", { name: "Start autopilot", exact: true })
+    .click();
+  await expect(page.getByText("Heartbeat", { exact: true })).toBeVisible();
+  await expect(page.getByText(/35\.87912\d*, 140\.33968\d*/)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Stop autopilot", exact: true }),
+  ).toBeEnabled();
+  if (info.project.name === "mobile")
+    await page.getByRole("button", { name: "Toggle navigation" }).click();
+  await page.getByRole("button", { name: "MAVLink", exact: true }).click();
+  await expect(page.getByText("GLOBAL_POSITION_INT")).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: `../docs/screenshots/mock-mavlink-${info.project.name}.png`,
+    fullPage: true,
+  });
+  if (info.project.name === "mobile")
+    await page.getByRole("button", { name: "Toggle navigation" }).click();
+  await page.getByRole("button", { name: "Vehicle", exact: true }).click();
+  await expect(page.getByText("GPS_FIX_TYPE_RTK_FIXED")).toHaveCount(0);
+  await expect(page.getByText(/RTK_FIXED · 10 sats/)).toBeVisible();
+  await page.screenshot({
+    path: `../docs/screenshots/mock-vehicle-${info.project.name}.png`,
+    fullPage: true,
+  });
+  await page
+    .getByRole("button", { name: "Stop autopilot", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Start autopilot", exact: true }),
+  ).toBeEnabled();
+  // The last heartbeat stays fresh for heartbeat_stale_seconds (5 s) after a stop.
+  await expect(page.getByText("No heartbeat", { exact: true })).toBeVisible({
+    timeout: 10000,
+  });
+  expect(errors).toEqual([]);
+});
+
+test("vehicle writes are refused without origin and control header", async ({
+  page,
+}) => {
+  const noHeader = await page.request.post("/api/v1/vehicle/autopilot/start", {
+    headers: { Origin: "http://127.0.0.1:8088" },
+  });
+  expect(noHeader.status()).toBe(403);
+  const foreign = await page.request.post("/api/v1/vehicle/board", {
+    headers: { ...VEHICLE, Origin: "http://evil.example" },
+    data: { kind: "sitl" },
+  });
+  expect(foreign.status()).toBe(403);
+  expect(
+    (
+      await page.request.post("/api/v1/vehicle/autopilot/reboot", {
+        headers: VEHICLE,
+      })
+    ).status(),
+  ).toBe(405);
 });

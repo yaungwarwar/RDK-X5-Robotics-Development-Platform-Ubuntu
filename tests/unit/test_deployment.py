@@ -45,13 +45,13 @@ def report(cpu=False):
     }
 
 
-def compose(root, cpus=None):
+def compose(root, cpus=None, version="0.1.2"):
     frontend = root / "frontend"
     frontend.mkdir(exist_ok=True, parents=True)
     nginx = frontend / "nginx.conf"
     nginx.write_text("events {}\nhttp { server {\n listen 127.0.0.1:8088 default_server;\n} }\n")
     service = {
-        "image": "rdk-control-center-dashboard:0.1.2",
+        "image": f"rdk-control-center-dashboard:{version}",
         "build": {"context": str(frontend)},
         "network_mode": "host",
         "user": "101:101",
@@ -180,22 +180,30 @@ def test_frontend_release_metadata_matches_source_version():
     root = Path(__file__).resolve().parents[2]
     package = json.loads((root / "frontend/package.json").read_text())
     lock = json.loads((root / "frontend/package-lock.json").read_text())
-    assert (root / "VERSION").read_text().strip() == package["version"] == "0.1.3"
+    assert (root / "VERSION").read_text().strip() == package["version"] == "0.3.0"
     assert lock["version"] == lock["packages"][""]["version"] == package["version"]
     source = (root / "frontend/src/main.tsx").read_text()
     assert "version as releaseVersion" in source
     assert "v0.1.1" not in source
 
 
+PRIVILEGE_PROBE = ["sudo", "-n", "true"]
+
+
+def mutating_sudo(calls):
+    """Privileged calls other than the read-only noninteractive probe."""
+    return [call for call in calls if call[0] == "sudo" and call != PRIVILEGE_PROBE]
+
+
 class FakeTarget:
-    def __init__(self, tmp_path):
+    def __init__(self, tmp_path, source="0.1.2", target="0.1.3"):
         self.installed = tmp_path / "installed"
         self.installed.mkdir()
         self.release = tmp_path / "staging"
         self.release.mkdir()
         self.backup = tmp_path / "backup"
         self.calls = []
-        for root, version in [(self.installed, "0.1.2"), (self.release, "0.1.3")]:
+        for root, version in [(self.installed, source), (self.release, target)]:
             (root / "VERSION").write_text(version)
             (root / "config").mkdir()
             (root / "config/rdkx5.yaml").write_text('{"mode":"native"}')
@@ -203,7 +211,7 @@ class FakeTarget:
             (root / "backend/requirements.txt").write_text("fastapi==0.162.5")
         (self.installed / ".venv/bin").mkdir(parents=True)
         (self.installed / ".venv/bin/python").write_text("old python")
-        self.config = compose(self.installed)
+        self.config = compose(self.installed, version=source)
         base = copy.deepcopy(self.config)
         base["services"]["dashboard"]["cpus"] = 0.5
         (self.installed / "compose.yaml").write_text(json.dumps(base))
@@ -280,7 +288,7 @@ def test_upgrade_prepare_preserves_running_release_and_venv(target):
     assert (target.installed / "VERSION").read_text() == "0.1.2"
     assert (target.backup / "source-and-venv/.venv/bin/python").read_text() == "old python"
     assert (target.backup / "frontend-image.tar").is_file()
-    assert not any(call[0] == "sudo" for call in target.calls)
+    assert not mutating_sudo(target.calls)
     manifest = json.loads(journal.read_text())
     state = json.loads((target.backup / "preparation.json").read_text())
     assert manifest["source_version"] == state["source_version"] == "0.1.2"
@@ -339,7 +347,7 @@ def test_apply_rejects_interrupted_preparation(target):
     with pytest.raises(UpgradeError, match="did not complete"):
         target.task.apply(journal)
     assert (target.installed / "VERSION").read_text() == "0.1.2"
-    assert not any(call[0] == "sudo" for call in target.calls)
+    assert not mutating_sudo(target.calls)
 
 
 def test_activation_and_rollback_record_states(target):
@@ -489,7 +497,7 @@ def test_rollback_failure_is_reported_and_recorded(target):
 
     def fail_second_stop(args, timeout=120):
         nonlocal stops
-        if args[:3] == ["sudo", "/usr/bin/systemctl", "stop"]:
+        if args[:4] == ["sudo", "-n", "/usr/bin/systemctl", "stop"]:
             stops += 1
             if stops == 2:
                 raise UpgradeError("rollback stop failed")
@@ -574,7 +582,7 @@ def test_inconsistent_transaction_metadata_refuses_activation(target, field):
     with pytest.raises(UpgradeError):
         target.task.apply(journal)
     assert (target.installed / "VERSION").read_text() == "0.1.2"
-    assert not any(call[0] == "sudo" for call in target.calls)
+    assert not mutating_sudo(target.calls)
 
 
 def test_failed_previous_release_artifacts_do_not_interfere(target):
@@ -607,7 +615,7 @@ def test_invalid_active_deployment_is_rejected(target, compose):
     with pytest.raises(UpgradeError, match="Invalid or missing active deployment"):
         target.task.prepare(target.release, target.backup)
     assert (target.installed / "VERSION").read_text() == "0.1.2"
-    assert not any(call[0] == "sudo" for call in target.calls)
+    assert not mutating_sudo(target.calls)
 
 
 def test_changed_active_marker_refuses_activation(target):
@@ -615,7 +623,7 @@ def test_changed_active_marker_refuses_activation(target):
     (target.installed / ".deployment/active.json").write_text('{"compose":"other.json"}')
     with pytest.raises(UpgradeError, match="config changed"):
         target.task.apply(journal)
-    assert not any(call[0] == "sudo" for call in target.calls)
+    assert not mutating_sudo(target.calls)
 
 
 def test_upgrade_refuses_changed_admin_config_before_stop(target):
@@ -623,7 +631,7 @@ def test_upgrade_refuses_changed_admin_config_before_stop(target):
     (target.installed / "config/rdkx5.yaml").write_text('{"mode":"native","history_size":100}')
     with pytest.raises(UpgradeError, match="config changed"):
         target.task.apply(journal)
-    assert not any(c[0] == "sudo" for c in target.calls)
+    assert not mutating_sudo(target.calls)
 
 
 def test_upgrade_refuses_changed_unit(target):
@@ -631,7 +639,7 @@ def test_upgrade_refuses_changed_unit(target):
     target.unit.write_text(target.unit.read_text() + "ProtectHome=read-only\n")
     with pytest.raises(UpgradeError, match="unit/drop-in changed"):
         target.task.apply(journal)
-    assert not any(c[0] == "sudo" for c in target.calls)
+    assert not mutating_sudo(target.calls)
 
 
 def test_upgrade_workstation_guard():
@@ -644,7 +652,7 @@ def test_upgrade_refuses_changed_staged_source_before_stop(target):
     (target.release / "backend/requirements.txt").write_text("changed")
     with pytest.raises(UpgradeError, match="Staged release changed"):
         target.task.apply(journal)
-    assert not any(c[0] == "sudo" for c in target.calls)
+    assert not mutating_sudo(target.calls)
 
 
 def test_docker_detect_uses_running_container_hierarchy(tmp_path):
@@ -747,3 +755,230 @@ def test_upgrade_refuses_recursive_backup_destination(target, tree):
     with pytest.raises(UpgradeError, match="outside both"):
         target.task.prepare(target.release, backup)
     assert not backup.exists()
+
+
+# REM-002: explicit migration matrix and noninteractive privilege handling.
+import sys  # noqa: E402
+
+import upgrade  # noqa: E402
+
+
+def without_sudo(target, after_calls=0):
+    """Make the noninteractive probe fail, optionally after N successful probes."""
+    original = target.task.run
+    seen = 0
+
+    def run(args, timeout=120):
+        nonlocal seen
+        if args == PRIVILEGE_PROBE:
+            seen += 1
+            if seen > after_calls:
+                target.calls.append(args)
+                raise UpgradeError("sudo: a password is required")
+        return original(args, timeout)
+
+    target.task.run = run
+
+
+def test_migration_matrix_is_explicit_and_reviewed_only():
+    assert set(upgrade.MIGRATIONS) == {
+        ("0.1.2", "0.1.3"),
+        ("0.1.3", "0.1.4"),
+        ("0.1.4", "0.1.5"),
+        ("0.1.5", "0.3.0"),
+    }
+    assert ("0.1.3", "0.2.0") in upgrade.UNREVIEWED_MIGRATIONS
+    assert upgrade.select_migration("0.1.2", "0.1.3").image == upgrade.NEW_IMAGE
+    with pytest.raises(UpgradeError, match="no generated v0.2.0 release artifact"):
+        upgrade.select_migration("0.1.3", "0.2.0")
+
+
+@pytest.mark.parametrize(
+    "installed, staged",
+    [
+        ("0.1.3", "0.2.0"),  # actual installed version: deliberately unreviewed
+        ("0.1.3", "0.1.3"),  # repeated apply
+        ("0.1.2", "0.2.0"),  # skipped release
+        ("0.1.1", "0.1.3"),
+        ("0.1.3", "0.1.2"),  # downgrade
+    ],
+)
+def test_unsupported_migration_rejected_before_any_change(target, installed, staged):
+    (target.installed / "VERSION").write_text(installed)
+    (target.release / "VERSION").write_text(staged)
+    with pytest.raises(UpgradeError, match="Unsupported migration path.*Nothing was changed"):
+        target.task.prepare(target.release, target.backup)
+    assert not target.backup.exists()
+    assert target.calls == []  # not even the privilege probe or Docker inspection
+    assert (target.installed / "VERSION").read_text() == installed
+
+
+@pytest.mark.parametrize("value", ["", "0.1.2\nextra", "v0.1.2", "0.1"])
+def test_malformed_version_rejected_before_any_change(target, value):
+    (target.installed / "VERSION").write_text(value)
+    with pytest.raises(UpgradeError, match="VERSION"):
+        target.task.prepare(target.release, target.backup)
+    assert not target.backup.exists() and target.calls == []
+
+
+def test_unavailable_sudo_fails_preparation_before_any_change(target):
+    without_sudo(target)
+    with pytest.raises(UpgradeError, match="Noninteractive sudo is unavailable; preparation"):
+        target.task.prepare(target.release, target.backup)
+    assert not target.backup.exists()
+    assert target.calls == [PRIVILEGE_PROBE]
+    assert (target.installed / "VERSION").read_text() == "0.1.2"
+
+
+def test_unavailable_sudo_refuses_activation_before_stop_and_is_retryable(target):
+    journal = target.task.prepare(target.release, target.backup)
+    without_sudo(target)
+    target.calls.clear()
+    with pytest.raises(UpgradeError, match="activation refused before any change"):
+        target.task.apply(journal)
+    assert not mutating_sudo(target.calls)
+    assert json.loads(journal.read_text())["phase"] == "prepared"
+    assert json.loads((target.backup / "preparation.json").read_text())["state"] == "PREPARED"
+    assert (target.installed / "VERSION").read_text() == "0.1.2"
+    target.task.run = target.run  # privileges restored: same transaction still applies
+    target.task.apply(journal)
+    assert (target.installed / "VERSION").read_text() == "0.1.3"
+
+
+def test_failed_apply_with_unavailable_rollback_privileges_is_recorded(target):
+    journal = target.task.prepare(target.release, target.backup)
+    without_sudo(target, after_calls=1)  # activation probe passes, rollback probe fails
+    target.task.health = lambda version: (_ for _ in ()).throw(UpgradeError("health failure"))
+    with pytest.raises(UpgradeError, match="automatic rollback also failed.*Noninteractive sudo"):
+        target.task.apply(journal)
+    state = json.loads((target.backup / "preparation.json").read_text())
+    assert state["state"] == "FAILED" and state["failed_stage"] == "ROLLING_BACK"
+    assert "Noninteractive sudo is unavailable; rollback" in state["failure_reason"]
+    assert "health failure" in json.loads(journal.read_text())["activation_error"]
+    # No rollback directory move happened without privileges; evidence retained.
+    assert (target.backup / "previous-installation/VERSION").read_text() == "0.1.2"
+    assert (target.backup / "recovery/upgrade.py").is_file()
+    assert (target.backup / "transaction.json").is_file()
+
+
+def test_failed_explicit_rollback_changes_nothing_then_recovers(target):
+    journal = target.task.prepare(target.release, target.backup)
+    target.task.apply(journal)
+    without_sudo(target)
+    target.calls.clear()
+    with pytest.raises(UpgradeError, match="rollback refused before any change"):
+        target.task.rollback(journal)
+    assert not mutating_sudo(target.calls)
+    assert (target.installed / "VERSION").read_text() == "0.1.3"
+    assert (target.backup / "previous-installation/VERSION").read_text() == "0.1.2"
+    assert json.loads((target.backup / "preparation.json").read_text())["state"] == "FAILED"
+    target.task.run = target.run
+    target.task.rollback(journal)
+    assert (target.installed / "VERSION").read_text() == "0.1.2"
+    assert json.loads(journal.read_text())["phase"] == "rolled_back"
+
+
+def test_failed_service_start_rolls_back_automatically(target):
+    journal = target.task.prepare(target.release, target.backup)
+    original = target.task.run
+    starts = 0
+
+    def fail_first_start(args, timeout=120):
+        nonlocal starts
+        if args[:4] == ["sudo", "-n", "/usr/bin/systemctl", "start"]:
+            starts += 1
+            if starts == 1:
+                raise UpgradeError("unit start failed")
+        return original(args, timeout)
+
+    target.task.run = fail_first_start
+    with pytest.raises(UpgradeError, match="unit start failed"):
+        target.task.apply(journal)
+    assert (target.installed / "VERSION").read_text() == "0.1.2"
+    assert json.loads(journal.read_text())["phase"] == "rolled_back"
+
+
+def test_every_privileged_command_is_noninteractive_and_probed_first(target):
+    journal = target.task.prepare(target.release, target.backup)
+    target.task.apply(journal)
+    target.task.rollback(journal)
+    privileged = [call for call in target.calls if call[0] == "sudo"]
+    assert privileged and all(call[:2] == ["sudo", "-n"] for call in privileged)
+    stops = [
+        i for i, call in enumerate(target.calls) if call[2:4] == ["/usr/bin/systemctl", "stop"]
+    ]
+    assert len(stops) == 2
+    for index in stops:
+        # The privileged call immediately preceding every stop is the probe.
+        previous = [call for call in target.calls[:index] if call[0] == "sudo"]
+        assert previous[-1] == PRIVILEGE_PROBE
+
+
+@pytest.mark.parametrize("action", ["apply", "rollback"])
+def test_transaction_with_unreviewed_path_is_refused(target, action):
+    journal = target.task.prepare(target.release, target.backup)
+    data = json.loads(journal.read_text())
+    data.update(source_version="0.1.3", target_version="0.2.0", phase="complete")
+    journal.write_text(json.dumps(data))
+    target.calls.clear()
+    with pytest.raises(UpgradeError, match="unsupported migration path"):
+        getattr(target.task, action)(journal)
+    assert not mutating_sudo(target.calls)
+    assert (target.installed / "VERSION").read_text() == "0.1.2"
+
+
+def test_command_runner_never_attaches_a_terminal(tmp_path):
+    code = "import sys; print(sys.stdin.read() == '' and not sys.stdin.isatty())"
+    assert upgrade.run([sys.executable, "-c", code], timeout=10).strip() == "True"
+
+
+def test_reviewed_v013_to_v014_round_trip(tmp_path, monkeypatch):
+    """The owner-authorized 0.1.3 -> 0.1.4 path: prepare, apply, rollback."""
+    monkeypatch.setattr("upgrade.shutil.disk_usage", lambda _: SimpleNamespace(free=10**12))
+    target = FakeTarget(tmp_path, "0.1.3", "0.1.4")
+    journal = target.task.prepare(target.release, target.backup)
+    manifest = json.loads(journal.read_text())
+    assert (manifest["source_version"], manifest["target_version"]) == ("0.1.3", "0.1.4")
+    assert manifest["old_image_tag"] == "rdk-control-center-dashboard:0.1.3"
+    assert manifest["new_image_tag"] == "rdk-control-center-dashboard:0.1.4"
+    assert any(
+        c[:4] == ["docker", "build", "--tag", manifest["new_image_tag"]] for c in target.calls
+    )
+    assert not mutating_sudo(target.calls)
+    target.task.apply(journal)
+    assert (target.installed / "VERSION").read_text() == "0.1.4"
+    target.task.rollback(journal)
+    assert (target.installed / "VERSION").read_text() == "0.1.3"
+    checked = [call.args[0] for call in target.health.call_args_list]
+    assert checked == ["0.1.3", "0.1.4", "0.1.3"]  # preflight, activation, rollback
+
+
+def test_reviewed_v014_to_v015_round_trip(tmp_path, monkeypatch):
+    monkeypatch.setattr("upgrade.shutil.disk_usage", lambda _: SimpleNamespace(free=10**12))
+    target = FakeTarget(tmp_path, "0.1.4", "0.1.5")
+    journal = target.task.prepare(target.release, target.backup)
+    manifest = json.loads(journal.read_text())
+    assert manifest["new_image_tag"] == "rdk-control-center-dashboard:0.1.5"
+    assert manifest["old_image_tag"] == "rdk-control-center-dashboard:0.1.4"
+    target.task.apply(journal)
+    assert (target.installed / "VERSION").read_text() == "0.1.5"
+    target.task.rollback(journal)
+    assert (target.installed / "VERSION").read_text() == "0.1.4"
+
+
+def test_reviewed_v015_to_v030_round_trip(tmp_path, monkeypatch):
+    monkeypatch.setattr("upgrade.shutil.disk_usage", lambda _: SimpleNamespace(free=10**12))
+    target = FakeTarget(tmp_path, "0.1.5", "0.3.0")
+    journal = target.task.prepare(target.release, target.backup)
+    manifest = json.loads(journal.read_text())
+    assert manifest["new_image_tag"] == "rdk-control-center-dashboard:0.3.0"
+    target.task.apply(journal)
+    assert (target.installed / "VERSION").read_text() == "0.3.0"
+    target.task.rollback(journal)
+    assert (target.installed / "VERSION").read_text() == "0.1.5"
+
+
+def test_repository_version_has_a_reviewed_migration_from_installed_release():
+    version = (Path(__file__).resolve().parents[2] / "VERSION").read_text().strip()
+    installed = "0.1.5"  # deployed 2026-11-27
+    assert upgrade.select_migration(installed, version).target == version
