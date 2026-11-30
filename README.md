@@ -14,6 +14,18 @@ Then browse to http://127.0.0.1:8088.
 
 **LAN mode (like BlueOS).** Run `~/rdk-platform/scripts/enable_lan_dashboard.sh` once on the RDK. It sets a login password, backs up the config and Nginx file, opens port 8088 on the board's LAN addresses and restarts everything. After that, open `http://<RDK-IP>:8088` from any device on the network and log in. Run `--undo` to go back to tunnel-only, and do that before any upgrade, because the upgrade tool only accepts the loopback setup.
 
+The backend, the dashboard and the Vehicle units all start at boot, so nothing needs starting by hand.
+
+**`rdk.local` points to the wrong address.** If `eth0` keeps the factory static IP `192.168.127.10` while the board uses Wi‑Fi, avahi announces `rdk.local` on both, and other devices may pick the unreachable one. Limit avahi to the interface you use:
+
+```bash
+sudo cp -a /etc/avahi/avahi-daemon.conf /etc/avahi/avahi-daemon.conf.bak
+sudo sed -i '/^\[server\]/a allow-interfaces=wlan0' /etc/avahi/avahi-daemon.conf
+sudo systemctl restart avahi-daemon
+```
+
+Use `eth0` instead if the board is connected by cable with an address on your network. To undo, restore the `.bak` file and restart avahi.
+
 **Ground station.** MAVLink is served straight on the network, as on BlueOS. You don't need the tunnel for it:
 
 | Client | Connection |
