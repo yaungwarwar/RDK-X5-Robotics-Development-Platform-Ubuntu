@@ -1,0 +1,462 @@
+/* BlueOS-style look (dark variant): blue gradient background, glass app bar,
+   theme-coloured navigation drawer, rounded cards. Loaded after style.css.
+   Colours follow the BlueOS dark theme gradients (160deg, #135DA3 -> #012F46). */
+:root {
+  --bo-blue: #2699d0;
+  --bo-mariner: #135da3;
+  --bo-whale: #012f46;
+  --bo-surface: rgba(10, 30, 46, 0.82);
+  --bo-surface-solid: #0c2335;
+  --bo-line: rgba(255, 255, 255, 0.1);
+  --bo-text: #eef5fb;
+  --bo-muted: #a9c3d8;
+  font-family: Roboto, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  color: var(--bo-text);
+  background: var(--bo-whale);
+}
+body {
+  min-height: 100vh;
+  background: linear-gradient(
+      160deg,
+      var(--bo-mariner) 0%,
+      var(--bo-whale) 100%
+    )
+    fixed;
+}
+small {
+  color: var(--bo-muted);
+}
+button:focus-visible,
+a:focus-visible {
+  outline-color: var(--bo-blue);
+}
+
+/* Scrollbar like BlueOS: thin, primary-tinted. */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: #0d4f73;
+}
+::-webkit-scrollbar-thumb {
+  background: #093a55;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--bo-blue);
+}
+
+/* Navigation drawer */
+.sidebar {
+  background: var(--bo-surface-solid);
+  border-right: 0;
+  box-shadow: 2px 0 12px rgba(0, 0, 0, 0.35);
+}
+.brand {
+  padding: 18px 18px 14px;
+  justify-content: center;
+}
+.brand-icon {
+  border: 0;
+  background: var(--bo-blue);
+  color: #fff;
+  border-radius: 50%;
+}
+.brand b {
+  color: #fff;
+}
+.brand small {
+  color: var(--bo-muted);
+}
+.vehicle-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 12px 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: linear-gradient(
+    160deg,
+    var(--bo-blue) 0%,
+    var(--bo-mariner) 100%
+  );
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.vehicle-banner b {
+  display: block;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.vehicle-banner small {
+  display: block;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 0.72rem;
+}
+.collapsed .vehicle-banner > div {
+  display: none;
+}
+.collapsed .vehicle-banner {
+  justify-content: center;
+  padding: 10px 0;
+}
+nav {
+  gap: 2px;
+  padding: 4px 8px;
+  border-top: 1px solid var(--bo-line);
+}
+nav button {
+  border: 0;
+  border-radius: 4px;
+  padding: 10px 14px;
+  font-size: 0.95rem;
+  color: var(--bo-text);
+}
+nav button svg {
+  color: var(--bo-muted);
+}
+nav button:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+nav button.active {
+  background: rgba(38, 153, 208, 0.22);
+  color: #fff;
+}
+nav button.active svg {
+  color: var(--bo-blue);
+}
+nav button i {
+  background: var(--bo-blue);
+}
+.target-label,
+.sidebar-version {
+  border-color: var(--bo-line);
+  color: var(--bo-muted);
+}
+.target-label b {
+  color: var(--bo-text);
+}
+.sidebar-version {
+  font-size: 70%;
+}
+.sidebar-version button {
+  border-color: var(--bo-line);
+}
+
+/* App bar: 56 px glass gradient with status widgets */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  height: 56px;
+  padding: 0 16px;
+  border-bottom: 0;
+  background-color: #135da355;
+  background-image: linear-gradient(160deg, #135da388 0%, #012f4688 100%);
+  backdrop-filter: blur(4.5px);
+  -webkit-backdrop-filter: blur(4.5px);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  color: #fff;
+}
+.topbar > div {
+  gap: 6px;
+}
+.top-widget {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 16px;
+  color: #fff;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.top-widget:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.top-widget b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.top-net {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: #fff;
+}
+.top-net.down {
+  opacity: 0.4;
+}
+.top-net:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.readonly {
+  color: #fff;
+  padding: 0 6px;
+}
+.topbar .status {
+  background: rgba(0, 0, 0, 0.2);
+  padding: 5px 12px;
+  border-radius: 16px;
+}
+.mobile-toggle {
+  color: #fff;
+}
+
+/* Page area */
+main {
+  padding-top: 20px;
+}
+.eyebrow {
+  display: none;
+}
+h1 {
+  font-size: 1.6rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: #fff;
+}
+.page-heading p {
+  color: var(--bo-muted);
+}
+.live-chip {
+  border: 0;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.2);
+  color: #fff;
+}
+.live-info small {
+  color: var(--bo-muted);
+}
+
+/* Cards: rounded-xl surfaces on the gradient, lift on hover like BlueOS app tiles */
+.panel,
+.metric-card {
+  background: var(--bo-surface);
+  border: 1px solid var(--bo-line);
+  border-radius: 16px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+.metric-card {
+  transition:
+    transform 0.3s,
+    box-shadow 0.3s;
+}
+.metric-card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
+}
+.panel-head h2 {
+  color: #fff;
+  font-weight: 700;
+}
+.panel-head h2 svg,
+.metric-label svg {
+  color: #fff;
+  background: var(--bo-blue);
+  border-radius: 50%;
+  padding: 5px;
+  width: 26px;
+  height: 26px;
+}
+.progress > div {
+  background: var(--bo-blue);
+}
+
+/* Buttons and inputs: primary blue */
+main button:not(nav button):not(.mobile-toggle) {
+  border-radius: 6px;
+}
+main button.primary,
+main .actions button:not(:disabled) {
+  background: var(--bo-blue);
+  border-color: var(--bo-blue);
+  color: #fff;
+}
+main input,
+main select {
+  background: rgba(0, 0, 0, 0.25);
+  border-color: var(--bo-line);
+  color: var(--bo-text);
+  border-radius: 6px;
+}
+
+.mock-banner,
+.connection-alert {
+  border-radius: 12px;
+}
+footer {
+  border-color: var(--bo-line);
+  color: var(--bo-muted);
+}
+
+@media (max-width: 650px) {
+  .top-widget:nth-of-type(n + 3) {
+    display: none;
+  }
+  .top-widget {
+    padding: 4px 6px;
+  }
+}
+
+/* Autopilot Parameters and Vehicle Setup */
+.param-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.param-toolbar input[type="search"] {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 7px 12px;
+  border: 1px solid var(--bo-line);
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--bo-text);
+  font: inherit;
+}
+.param-table,
+.param-import table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.param-table th,
+.param-table td,
+.param-import th,
+.param-import td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--bo-line);
+  overflow-wrap: anywhere;
+}
+.param-table th,
+.param-import th {
+  color: var(--bo-muted);
+  font-weight: 500;
+}
+.param-table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.param-import {
+  margin-bottom: 14px;
+  padding: 10px;
+  border: 1px solid var(--bo-blue);
+  border-radius: 12px;
+}
+.param-edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.param-edit input {
+  width: 9em;
+  padding: 5px 8px;
+  border: 1px solid var(--bo-blue);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--bo-text);
+  font: inherit;
+}
+.setup-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--bo-line);
+}
+.setup-row > div:first-child {
+  flex: 1 1 200px;
+}
+.setup-row b,
+.setup-row small {
+  display: block;
+}
+.status-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow: auto;
+  font-size: 0.85rem;
+}
+.status-lines li {
+  display: flex;
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--bo-line);
+}
+.status-lines time {
+  color: var(--bo-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.status-lines .sev-warning span,
+.status-lines .sev-notice span {
+  color: #f2bb68;
+}
+.status-lines .sev-error span,
+.status-lines .sev-critical span,
+.status-lines .sev-alert span,
+.status-lines .sev-emergency span {
+  color: #ff7b7b;
+}
+
+/* Video Streams */
+.stream-list {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0;
+}
+.stream-card {
+  border: 1px solid var(--bo-line);
+  border-radius: 12px;
+  padding: 10px 14px;
+  background: rgba(0, 0, 0, 0.15);
+}
+.stream-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.stream-head > button {
+  margin-left: auto;
+}
+.dest-list {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.dest-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--bo-text);
+}
+.dest-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dest-add input {
+  flex: 1 1 160px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--bo-line);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--bo-text);
+  font: inherit;
+}

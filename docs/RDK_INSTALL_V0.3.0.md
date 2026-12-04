@@ -54,8 +54,11 @@ RDK$ sudo apt install -y git meson ninja-build pkg-config gcc g++
 RDK$ cd ~ && git clone --recurse-submodules https://github.com/mavlink-router/mavlink-router
 RDK$ cd mavlink-router && meson setup build . && ninja -C build
 RDK$ sudo ninja -C build install
-RDK$ /usr/local/bin/mavlink-routerd --version          # "mavlink-router version v4…"
+RDK$ command -v mavlink-routerd && mavlink-routerd --version   # usually /usr/bin/mavlink-routerd, "version v4…"
+RDK$ systemctl is-enabled mavlink-router.service      # must be "disabled"
 ```
+
+The install also adds a system `mavlink-router.service`. Leave it **disabled and stopped**: it would take the same ports. If it reports `enabled`, run `sudo systemctl disable --now mavlink-router.service`. This project uses its own user unit, `rdk-mavlink-router.service`.
 
 If the build runs out of memory, use `ninja -C build -j2`.
 
@@ -145,9 +148,16 @@ If your deployment uses the LAN file instead, the active Compose file mounts `fr
 **6d. Vehicle units, and serial access for a real flight controller.**
 
 ```bash
-RDK$ ~/rdk-platform/scripts/install_vehicle_units.sh --router /usr/local/bin/mavlink-routerd
+RDK$ ~/rdk-platform/scripts/install_vehicle_units.sh --router "$(command -v mavlink-routerd)"
 RDK$ loginctl show-user sunrise -p Linger          # Linger=yes (enabled for the camera in v0.1.5)
 RDK$ sudo usermod -aG dialout sunrise              # only needed for a USB/UART flight controller
+```
+
+**v0.3.0 only, required on Ubuntu 22.04:** the shipped units use `%S`, which systemd 249 resolves to `~/.config` for user units. Point them at the real state folder (fixed in 0.3.1):
+
+```bash
+RDK$ sed -i 's|%S/rdk-platform|%h/.local/state/rdk-platform|g' ~/.config/systemd/user/rdk-sitl.service ~/.config/systemd/user/rdk-mavlink-router.service
+RDK$ systemctl --user daemon-reload
 ```
 
 **6e. Restart.**
@@ -190,6 +200,18 @@ RDK$ install -m 0700 build/sitl/bin/arducopter ~/.local/state/rdk-platform/sitl/
 ```
 
 Note: installing firmware from the dashboard again overwrites this binary.
+
+## 8b. Optional: run headless like BlueOS
+
+The RDK image boots to an XFCE desktop and runs `x11vnc` as root on port 5900. Nothing in this project needs either. To run headless (the packages stay installed):
+
+```bash
+RDK$ sudo systemctl disable --now x11vnc.service
+RDK$ sudo systemctl set-default multi-user.target
+RDK$ sudo systemctl stop lightdm.service
+```
+
+To undo: `sudo systemctl set-default graphical.target && sudo systemctl enable --now x11vnc.service && sudo systemctl start lightdm.service`.
 
 ## 9. Undo
 

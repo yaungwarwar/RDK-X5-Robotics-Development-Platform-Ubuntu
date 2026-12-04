@@ -17,16 +17,16 @@ test("incomplete telemetry remains usable and reports missing data", async ({
     );
   });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
   await expect(
     page.getByText(/unavailable|waiting for telemetry/i).first(),
   ).toBeVisible();
   if (test.info().project.name === "mobile") {
     await page.getByRole("button", { name: "Toggle navigation" }).click();
   }
-  await page.getByRole("button", { name: "Cameras" }).click();
+  await page.getByRole("button", { name: "Video Streams" }).click();
   await expect(
-    page.getByRole("heading", { name: "Cameras" }).first(),
+    page.getByRole("heading", { name: "Video Streams" }).first(),
   ).toBeVisible();
 });
 
@@ -44,7 +44,7 @@ test("render failure is contained by dashboard error boundary", async ({
   if (test.info().project.name === "mobile") {
     await page.getByRole("button", { name: "Toggle navigation" }).click();
   }
-  await page.getByRole("button", { name: "Hardware" }).click();
+  await page.getByRole("button", { name: "System Information" }).click();
   await expect(
     page.getByRole("alert").filter({ hasText: "Dashboard unavailable" }),
   ).toBeVisible();
@@ -59,7 +59,7 @@ test("all pages, responsive layout and mock identification", async ({
   await expect(page.getByText("MOCK DATA", { exact: true })).toBeVisible();
   await expect(page.getByText("Connected", { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Overview", exact: true }),
+    page.getByRole("heading", { name: "Home", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("img", { name: "CPU utilization history" }),
@@ -78,17 +78,19 @@ test("all pages, responsive layout and mock identification", async ({
     fullPage: true,
   });
   for (const name of [
-    "Vehicle",
-    "MAVLink",
-    "Hardware",
-    "Cameras",
+    "Autopilot Firmware",
+    "MAVLink Inspector",
+    "Autopilot Parameters",
+    "Vehicle Setup",
+    "System Information",
+    "Video Streams",
     "BPU",
     "ROS2",
     "Network",
-    "Containers",
+    "Available Services",
     "Diagnostics",
-    "About",
-    "Overview",
+    "Version",
+    "Home",
   ]) {
     if (info.project.name === "mobile")
       await page.getByRole("button", { name: "Toggle navigation" }).click();
@@ -274,7 +276,7 @@ test("existing browser tab tolerates the older API after rollback", async ({
   });
   await page.goto("/");
   await expect(page.getByText("Connected", { exact: true })).toBeVisible();
-  for (const name of ["BPU", "ROS2", "Cameras", "Overview"]) {
+  for (const name of ["BPU", "ROS2", "Video Streams", "Home"]) {
     if (info.project.name === "mobile")
       await page.getByRole("button", { name: "Toggle navigation" }).click();
     await page.getByRole("button", { name, exact: true }).click();
@@ -311,14 +313,16 @@ for (const interval of [1, 10, 30, 60]) {
       if (sockets.length === 1) ws.send(sample(1, base, "quiet-1"));
     });
     await page.goto("/");
-    await expect(page.getByText("quiet-1")).toBeVisible();
+    await expect(page.locator("main").getByText("quiet-1")).toBeVisible();
     await expect(page.getByText("Connected", { exact: true })).toBeVisible();
     let now = base;
     for (let sequence = 2; sequence <= 4; sequence++) {
       await page.clock.runFor(interval * 1000);
       now += interval * 1000;
       sockets[0].send(sample(sequence, now, `quiet-${sequence}`));
-      await expect(page.getByText(`quiet-${sequence}`)).toBeVisible();
+      await expect(
+        page.locator("main").getByText(`quiet-${sequence}`),
+      ).toBeVisible();
     }
     expect(sockets).toHaveLength(1);
     await expect(page.getByText("Connected", { exact: true })).toBeVisible();
@@ -333,7 +337,7 @@ for (const interval of [1, 10, 30, 60]) {
     // Restarted backend: sequence starts again at 1.
     now += watchdog + 2500;
     sockets[1].send(sample(1, now, "restarted-1"));
-    await expect(page.getByText("restarted-1")).toBeVisible();
+    await expect(page.locator("main").getByText("restarted-1")).toBeVisible();
     await expect(page.getByText("Connected", { exact: true })).toBeVisible();
     expect(sockets).toHaveLength(2);
   });
@@ -353,7 +357,9 @@ async function cameraPage(page: Page, nodePresent: boolean, mobile: boolean) {
   await page.goto("/");
   if (mobile)
     await page.getByRole("button", { name: "Toggle navigation" }).click();
-  await page.getByRole("button", { name: "Cameras", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Video Streams", exact: true })
+    .click();
   return page.locator("section", { hasText: "Camera power" });
 }
 
@@ -436,9 +442,11 @@ test("vehicle page: choose SITL, install firmware, start and see telemetry", asy
   await page.goto("/");
   if (info.project.name === "mobile")
     await page.getByRole("button", { name: "Toggle navigation" }).click();
-  await page.getByRole("button", { name: "Vehicle", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Autopilot Firmware", exact: true })
+    .click();
   await expect(
-    page.getByRole("heading", { name: "Vehicle", level: 1 }),
+    page.getByRole("heading", { name: "Autopilot Firmware", level: 1 }),
   ).toBeVisible();
   await page.getByRole("radio", { name: "SITL" }).check();
   await page.getByRole("button", { name: "Set board", exact: true }).click();
@@ -457,7 +465,9 @@ test("vehicle page: choose SITL, install firmware, start and see telemetry", asy
   ).toBeEnabled();
   if (info.project.name === "mobile")
     await page.getByRole("button", { name: "Toggle navigation" }).click();
-  await page.getByRole("button", { name: "MAVLink", exact: true }).click();
+  await page
+    .getByRole("button", { name: "MAVLink Inspector", exact: true })
+    .click();
   await expect(page.getByText("GLOBAL_POSITION_INT")).toBeVisible();
   expect(
     await page.evaluate(
@@ -470,7 +480,9 @@ test("vehicle page: choose SITL, install firmware, start and see telemetry", asy
   });
   if (info.project.name === "mobile")
     await page.getByRole("button", { name: "Toggle navigation" }).click();
-  await page.getByRole("button", { name: "Vehicle", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Autopilot Firmware", exact: true })
+    .click();
   await expect(page.getByText("GPS_FIX_TYPE_RTK_FIXED")).toHaveCount(0);
   await expect(page.getByText(/RTK_FIXED · 10 sats/)).toBeVisible();
   await page.screenshot({
@@ -509,4 +521,144 @@ test("vehicle writes are refused without origin and control header", async ({
       })
     ).status(),
   ).toBe(405);
+});
+
+test("autopilot parameters and vehicle setup against the mock autopilot", async ({
+  page,
+}, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  // Same-origin fetches from the page, so Origin matches whatever port QA serves on.
+  const api = (path: string, data?: unknown) =>
+    page.evaluate(
+      async ([p, d]) =>
+        (
+          await fetch(p as string, {
+            method: "POST",
+            headers: {
+              "X-RDK-Request": "vehicle-control",
+              ...(d ? { "Content-Type": "application/json" } : {}),
+            },
+            body: d ? JSON.stringify(d) : undefined,
+          })
+        ).status,
+      [path, data] as const,
+    );
+  await api("/api/v1/vehicle/autopilot/stop");
+  expect(await api("/api/v1/vehicle/board", { kind: "sitl" })).toBe(200);
+  expect(
+    await api("/api/v1/vehicle/firmware", {
+      vehicle: "copter",
+      channel: "stable",
+    }),
+  ).toBe(200);
+  expect(await api("/api/v1/vehicle/autopilot/start")).toBe(200);
+  await page.reload();
+  const navigate = async (name: string) => {
+    if (info.project.name === "mobile")
+      await page.getByRole("button", { name: "Toggle navigation" }).click();
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name, exact: true, level: 1 }),
+    ).toBeVisible();
+  };
+  await navigate("Autopilot Parameters");
+  await page.getByRole("button", { name: /Load parameters|Reload/ }).click();
+  await expect(page.getByText(/\d+ of \d+ loaded/)).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search parameters" }).fill("rtl");
+  await expect(page.getByRole("cell", { name: "FRAME_CLASS" })).toHaveCount(0);
+  await page.getByRole("cell", { name: "RTL_ALT", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "New value for RTL_ALT" })
+    .fill("2000");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "RTL_ALT = 2000" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: "2000", exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: `../docs/screenshots/mock-parameters-${info.project.name}.png`,
+    fullPage: true,
+  });
+  await navigate("Vehicle Setup");
+  await expect(page.getByRole("combobox", { name: "Frame class" })).toHaveValue(
+    "1",
+  );
+  await page.getByRole("button", { name: "Calibrate gyroscope" }).click();
+  await expect(
+    page
+      .getByRole("list", { name: "Autopilot messages" })
+      .getByText("Calibration successful (MOCK)"),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: `../docs/screenshots/mock-setup-${info.project.name}.png`,
+    fullPage: true,
+  });
+  await api("/api/v1/vehicle/autopilot/stop");
+  expect(errors).toEqual([]);
+});
+
+test("video streams: add a stream, save, start and stop", async ({
+  page,
+}, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  if (info.project.name === "mobile")
+    await page.getByRole("button", { name: "Toggle navigation" }).click();
+  await page
+    .getByRole("button", { name: "Video Streams", exact: true })
+    .click();
+  const card = page.locator("section").filter({ hasText: "Hardware H.264" });
+  // Shared mock backend: return to a stopped, empty configuration first.
+  if (await card.getByRole("button", { name: "Stop streaming" }).isEnabled())
+    await card.getByRole("button", { name: "Stop streaming" }).click();
+  for (const remove of await card
+    .getByRole("button", { name: /^Remove (left|right) stream$/ })
+    .all())
+    await remove.click();
+  if (await card.getByRole("button", { name: "Save" }).isEnabled())
+    await card.getByRole("button", { name: "Save" }).click();
+  await card.getByRole("button", { name: "Add left camera stream" }).click();
+  await card
+    .getByRole("textbox", { name: "New destination for left" })
+    .fill("192.168.1.50:5600");
+  await card.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(card.getByText("192.168.1.50:5600")).toBeVisible();
+  await expect(
+    card.getByRole("button", { name: "Start streaming" }),
+  ).toBeDisabled();
+  await card.getByRole("button", { name: "Save" }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Saved" }),
+  ).toBeVisible();
+  await card.getByRole("button", { name: "Start streaming" }).click();
+  await expect(card.getByText(/30 fps · \d+ kbit\/s/)).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: `../docs/screenshots/mock-video-${info.project.name}.png`,
+    fullPage: false,
+  });
+  await card.getByRole("button", { name: "Stop streaming" }).click();
+  await expect(
+    card.getByRole("button", { name: "Start streaming" }),
+  ).toBeEnabled();
+  expect(errors).toEqual([]);
 });

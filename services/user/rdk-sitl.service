@@ -10,9 +10,9 @@ Description=RDK built-in ArduPilot SITL
 
 [Service]
 Type=simple
-EnvironmentFile=%S/rdk-platform/sitl.env
-WorkingDirectory=%S/rdk-platform/sitl/run
-ExecStart=%S/rdk-platform/sitl/bin/ardupilot --model ${SITL_MODEL} --home ${SITL_HOME} --defaults ${SITL_DEFAULTS} --base-port ${SITL_BASE_PORT} -I0
+EnvironmentFile=%h/.local/state/rdk-platform/sitl.env
+WorkingDirectory=%h/.local/state/rdk-platform/sitl/run
+ExecStart=%h/.local/state/rdk-platform/sitl/bin/ardupilot --model ${SITL_MODEL} --home ${SITL_HOME} --defaults ${SITL_DEFAULTS} --base-port ${SITL_BASE_PORT} -I0
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=yes

@@ -13,3 +13,5 @@ test-results/
 *.tsbuildinfo
 .deployment/
 qa-results/
+# Private operator records (addresses, transactions); never publish.
+docs/*DEPLOYMENT_RECORD*.md

@@ -1,9 +1,11 @@
-"""Vehicle routes: BlueOS-style Autopilot Firmware and MAVLink Inspector (v0.3.0)."""
+"""Vehicle routes: BlueOS-style Autopilot Firmware, MAVLink Inspector, Autopilot Parameters
+and Vehicle Setup."""
 
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.adapters.parameters import ParameterError
 from app.adapters.unit_control import ControlError
 from app.adapters.vehicle import Board, SitlChoice, VehicleError
 from app.api.control import guard, read_body
@@ -18,10 +20,16 @@ class FirmwareBody(BaseModel):
     channel: str = Field(pattern=r"^(stable|beta|dev)$")
 
 
+class ParameterBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str = Field(pattern=r"^[A-Z0-9_]{1,16}$")
+    value: int | float
+
+
 def _call(fn, *args):
     try:
         return fn(*args)
-    except (VehicleError, ControlError) as error:
+    except (VehicleError, ControlError, ParameterError) as error:
         raise HTTPException(error.status, str(error)) from None
 
 
@@ -67,3 +75,33 @@ def vehicle_autopilot(action: str, request: Request):
     if action not in ("start", "stop", "restart"):
         raise HTTPException(404, "Unknown autopilot action")
     return _call(request.app.state.vehicle.autopilot, action)
+
+
+@router.get("/api/v1/parameters")
+def parameters(request: Request):
+    return request.app.state.mavlink.parameters()
+
+
+@router.post("/api/v1/parameters/refresh")
+def parameters_refresh(request: Request):
+    guard(request, HEADER)
+    return _call(request.app.state.mavlink.refresh_parameters)
+
+
+@router.post("/api/v1/parameters/set")
+async def parameters_set(request: Request):
+    guard(request, HEADER, body=True)
+    body = await read_body(request, ParameterBody)
+    # Waits for the autopilot's PARAM_VALUE read-back (up to two 3 s attempts).
+    return await _call_async(request.app.state.mavlink.set_parameter, body.name, body.value)
+
+
+@router.post("/api/v1/vehicle/command/{kind}")
+def vehicle_command(kind: str, request: Request):
+    guard(request, HEADER)
+    return _call(request.app.state.mavlink.command, kind)
+
+
+@router.get("/api/v1/vehicle/statustext")
+def vehicle_statustext(request: Request, after: int = 0):
+    return request.app.state.mavlink.statustext(max(0, after))

@@ -49,7 +49,11 @@ async def read_body(request: Request, model: type[BaseModel]):
     try:
         return model.model_validate(json.loads(raw or b"null"))
     except (ValueError, ValidationError) as error:
-        detail = error.errors(include_url=False) if isinstance(error, ValidationError) else None
+        detail = (
+            error.errors(include_url=False, include_context=False)
+            if isinstance(error, ValidationError)
+            else None
+        )
         raise HTTPException(422, detail or "Request body must be JSON") from None
 
 

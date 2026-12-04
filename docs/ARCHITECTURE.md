@@ -1,6 +1,6 @@
 # Architecture
 
-This describes the installed v0.1.x monitoring architecture and historical implementation details. The separate v0.2.0 development-only camera laboratory is described in [V0.2.0_ARCHITECTURE.md](V0.2.0_ARCHITECTURE.md); it is not integrated into the installed dashboard. See [current status](IMPLEMENTATION_STATUS.md) for evidence and validation boundaries.
+This describes the core monitoring architecture (backend, frontend, sampling). The v0.3.0 vehicle/MAVLink additions are in [V0.3.0_ARCHITECTURE.md](V0.3.0_ARCHITECTURE.md).
 
 ## Boundaries
 

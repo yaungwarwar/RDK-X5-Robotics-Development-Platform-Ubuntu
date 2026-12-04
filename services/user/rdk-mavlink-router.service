@@ -8,8 +8,8 @@ Description=RDK MAVLink router (BlueOS-style MAVLink server)
 
 [Service]
 Type=simple
-ExecStartPre=/usr/bin/test -f %S/rdk-platform/mavlink-router.conf
-ExecStart=@ROUTER_BINARY@ -c %S/rdk-platform/mavlink-router.conf -d %S/rdk-platform/mavlink-router.d
+ExecStartPre=/usr/bin/test -f %h/.local/state/rdk-platform/mavlink-router.conf
+ExecStart=@ROUTER_BINARY@ -c %h/.local/state/rdk-platform/mavlink-router.conf -d %h/.local/state/rdk-platform/mavlink-router.d
 Restart=on-failure
 RestartSec=2
 NoNewPrivileges=yes

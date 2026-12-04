@@ -11,18 +11,26 @@ from app.adapters.camera_control import CameraControl, MockCameraControl
 from app.api.routes import router
 from app.api.control import router as control_router
 from app.api.vehicle import router as vehicle_router
+from app.api.video import router as video_router
 from app.adapters.auth import Auth
 from app.adapters.state import StateDir
 from app.adapters.mavlink_client import MavlinkClient
 from app.adapters.sitl import SitlInstaller
 from app.adapters.vehicle import VehicleManager
 from app.adapters.vehicle_mock import MockMavlink, MockVehicleManager
+from app.adapters.video import MockVideoManager, VideoManager
 from app.collectors.monitor import Monitor
 from app.config.settings import load_settings
 
 
 def create_app(
-    settings=None, hardware=None, ros2=None, camera_control=None, vehicle=None, mavlink=None
+    settings=None,
+    hardware=None,
+    ros2=None,
+    camera_control=None,
+    vehicle=None,
+    mavlink=None,
+    video=None,
 ):
     settings = settings or load_settings()
     state = StateDir(settings.resolved_state_dir())
@@ -41,6 +49,11 @@ def create_app(
         MockCameraControl(settings.camera_control_enabled)
         if settings.mode == "mock"
         else CameraControl(settings.camera_control_enabled)
+    )
+    video = video or (
+        MockVideoManager(settings.video.enabled, state, camera=camera_control)
+        if settings.mode == "mock"
+        else VideoManager(settings.video.enabled, state, camera=camera_control)
     )
     hardware = hardware or (
         MockHardware()
@@ -84,6 +97,7 @@ def create_app(
     app.state.state = state
     app.state.vehicle = vehicle
     app.state.mavlink = mavlink
+    app.state.video = video
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins,
@@ -110,6 +124,7 @@ def create_app(
     app.include_router(router)
     app.include_router(control_router)
     app.include_router(vehicle_router)
+    app.include_router(video_router)
     return app
 
 

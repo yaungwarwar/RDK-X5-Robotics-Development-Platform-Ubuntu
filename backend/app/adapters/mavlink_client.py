@@ -3,15 +3,24 @@
 One daemon thread listens on the router's loopback dashboard endpoint. State is
 bounded: at most ``MAX_TYPES`` message types per (system, component) pair are
 kept, each with its latest decoded fields and a smoothed rate. This module only
-reads in Phase 1, except one REQUEST_DATA_STREAM while position
-telemetry is missing; the parameter/command helpers arrive in Phase 3.
+reads, except one REQUEST_DATA_STREAM while position telemetry is missing, and
+the parameter/command messages queued by ``VehicleLinkMixin`` (sent from the
+reader thread, since a pymavlink connection is not thread-safe).
 """
 
 import math
+import queue
 import threading
 import time
 from datetime import datetime, timezone
 
+from app.adapters.parameters import (
+    ParameterError,
+    ParameterStore,
+    StatusLog,
+    VehicleLinkMixin,
+    clean_name,
+)
 from app.models.telemetry import metric
 
 MAX_TYPES = 256
@@ -21,6 +30,8 @@ RATE_ALPHA = 0.2
 INVALID_AUTOPILOT = 8  # MAV_AUTOPILOT_INVALID: GCS/companion heartbeats
 STREAM_RATE_HZ = 4
 STREAM_RETRY_SECONDS = 5.0
+MISSING_PARAM_GAP = 2.0  # seconds of silence before re-requesting missing parameters
+MISSING_PARAM_BATCH = 40
 
 
 def _iso(epoch):
@@ -262,7 +273,7 @@ def _enum(enums, name, value):
         return str(value)
 
 
-class MavlinkClient:
+class MavlinkClient(VehicleLinkMixin):
     mode = "native"
 
     def __init__(self, port, stale_after=5.0, enabled=True, connect=None, clock=time.time):
@@ -275,6 +286,10 @@ class MavlinkClient:
         self.error = None
         self.mavutil = None
         self.last_stream_request = float("-inf")
+        self.params = ParameterStore(clock)
+        self.status = StatusLog(clock)
+        self.outbox = queue.Queue(maxsize=256)
+        self.last_missing_request = float("-inf")
 
     def start(self):
         if not self.enabled or self.thread:
@@ -299,8 +314,11 @@ class MavlinkClient:
                 except OSError:
                     time.sleep(0.5)
                     continue
+                self._drain_outbox(conn)
+                self._request_missing_params(conn)
                 if msg is None or msg.get_type() == "BAD_DATA":
                     continue
+                self._handle(msg)
                 fields = clean_fields(msg.to_dict())
                 self.stats.record(
                     msg.get_type(),
@@ -315,6 +333,81 @@ class MavlinkClient:
                 conn.close()
             except Exception:
                 pass
+
+    def _handle(self, msg):
+        kind = msg.get_type()
+        source = (msg.get_srcSystem(), msg.get_srcComponent())
+        if kind == "PARAM_VALUE" and source == self.stats.autopilot:
+            self.params.update(
+                msg.param_id,
+                msg.param_value,
+                msg.param_type,
+                msg.param_count,
+                msg.param_index,
+                source,
+            )
+        elif kind == "STATUSTEXT":
+            self.status.add(clean_name(msg.text), int(msg.severity))
+        elif kind == "COMMAND_ACK" and msg.get_srcSystem() == (self.stats.autopilot or (None,))[0]:
+            result = "accepted" if msg.result == 0 else f"result {msg.result}"
+            if self.mavutil:
+                entry = self.mavutil.mavlink.enums.get("MAV_RESULT", {}).get(msg.result)
+                result = entry.name.replace("MAV_RESULT_", "").lower() if entry else result
+            self.status.add(f"Command {msg.command}: {result}", 6 if msg.result == 0 else 4, "ack")
+
+    def _drain_outbox(self, conn):
+        while True:
+            try:
+                send = self.outbox.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                send(conn)
+            except (OSError, AttributeError, ValueError):
+                pass
+
+    def _post(self, send):
+        if self.thread is None or not self.thread.is_alive():
+            raise ParameterError(503, self.error or "MAVLink client is not running")
+        try:
+            self.outbox.put_nowait(send)
+        except queue.Full:
+            raise ParameterError(503, "MAVLink send queue is full; try again") from None
+
+    def _send_param_list(self, source):
+        self._post(lambda conn: conn.mav.param_request_list_send(*source))
+
+    def _send_param_set(self, source, name, value, ptype):
+        self._post(lambda conn: conn.mav.param_set_send(*source, name.encode(), value, ptype))
+
+    def _send_command(self, source, cmd, args):
+        self._post(lambda conn: conn.mav.command_long_send(*source, cmd, 0, *args))
+
+    def _request_missing_params(self, conn):
+        """UDP drops some of the ~1300 PARAM_VALUEs; ask for missing indices after a quiet gap."""
+        snap_count = self.params.count
+        source = self.stats.autopilot
+        now = self.clock()
+        if (
+            source is None
+            or snap_count is None
+            or len(self.params.params) >= snap_count
+            or self.params.updated_at is None
+            or now - self.params.updated_at < MISSING_PARAM_GAP
+            or now - self.last_missing_request < MISSING_PARAM_GAP
+        ):
+            return
+        with self.params.cond:
+            have = {e["index"] for e in self.params.params.values() if e.get("index") is not None}
+        missing = [i for i in range(snap_count) if i not in have][:MISSING_PARAM_BATCH]
+        if not missing:
+            return
+        self.last_missing_request = now
+        for index in missing:
+            try:
+                conn.mav.param_request_read_send(*source, b"", index)
+            except (OSError, AttributeError):
+                return
 
     def _request_streams(self, conn):
         """ArduPilot streams position/GPS/battery only after a GCS asks (as Mission Planner and

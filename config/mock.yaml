@@ -25,6 +25,9 @@
   "vehicle": {
     "enabled": true
   },
+  "video": {
+    "enabled": true
+  },
   "auth": {
     "enabled": false
   }

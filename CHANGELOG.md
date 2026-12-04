@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.1 — unreleased
+
+- BlueOS-style look: blue gradient background, glass top bar with CPU/temperature/memory/disk
+  and network widgets, sidebar vehicle banner, rounded cards. BlueOS menu names (Autopilot
+  Firmware, MAVLink Inspector, System Information, Video Streams, Available Services, Version).
+- **Autopilot Parameters**: load (with re-request of parameters lost over UDP), search, edit with
+  PARAM_VALUE read-back, `.params` export and import with a change preview.
+- **Vehicle Setup**: frame class/type, gyro/accelerometer (simple)/level/baro/compass calibration,
+  autopilot reboot (all refused while armed), live STATUSTEXT/COMMAND_ACK messages.
+- New guarded POST routes `parameters/{refresh,set}` and `vehicle/command/<kind>` (both Nginx files).
+- `scripts/enable_lan_dashboard.sh` (LAN mode with login) and `scripts/push_to_rdk.sh` (deploy).
+- **Video Streams**: left/right MIPI camera -> hardware scaler -> hardware H.264 (hobot_vio,
+  zero-copy bind, bitrate control) -> ffmpeg stream copy -> RTP/UDP to up to 4 ground stations
+  per stream (QGroundControl/Mission Planner UDP 5600). Worker `scripts/video_stream.py` in user
+  unit `rdk-video.service`; config `video.json`, status `video-status.json`. Off until
+  `"video": {"enabled": true}`. Streaming and the ROS2 camera unit refuse to run together.
+  Verified on the X5: both cameras together at 30 fps; 640x480 at 1.5 Mbit/s target ~0.9 Mbit/s.
+- Validation errors from custom validators now return 422 instead of a 500 (JSON-safe detail).
+- QA mock backend keeps its state in the run's temporary folder.
+- Vehicle user units name the state folder as `%h/.local/state/rdk-platform`.
+  On systemd 249 (Ubuntu 22.04, the RDK X5) `%S` in user units is `~/.config`,
+  so the v0.3.0 units could not find their files. Found during RDK acceptance
+  on 2026-11-29; the installed units on the RDK were patched in place.
+
 ## 0.3.0 — BlueOS-style vehicle platform, Phases 0–2
 
 - Vehicle page (BlueOS "Autopilot Firmware"): choose the board (SITL, discovered
